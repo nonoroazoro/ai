@@ -1,0 +1,14 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "plugins",
+  "displayName": "Plugins",
+  "version": "1.0.2",
+  "description": "Personal Antigravity plugins",
+  "author": {
+    "name": "nonoroazoro",
+    "url": "https://github.com/nonoroazoro"
+  },
+  "homepage": "https://github.com/nonoroazoro/ai",
+  "repository": "https://github.com/nonoroazoro/ai",
+  "skills": "./skills/"
+}

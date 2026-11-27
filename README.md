@@ -1,6 +1,6 @@
 # AI
 
-Reusable AI agent skills and plugins for Claude Code and Codex.
+Reusable AI agent skills and plugins for Claude Code, Codex, and Antigravity.
 
 ## Agent Skills
 
@@ -42,6 +42,14 @@ Install plugins:
 
 ```bash
 /plugin
+```
+
+### Antigravity
+
+Install plugins:
+
+```bash
+agy plugin install https://github.com/nonoroazoro/ai
 ```
 
 ---
