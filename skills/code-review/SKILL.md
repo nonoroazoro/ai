@@ -1,7 +1,6 @@
 ---
 name: code-review
 description: Review code changes or repositories for correctness, security, architecture and module depth, UI animations and motion, performance, maintainability, dead code, unnecessary complexity, and technical debt. Use when reviewing diffs, pull requests, modules, repositories, architecture, or UI motion.
-allowed-tools: Bash(git:*)
 ---
 
 ## Workflow

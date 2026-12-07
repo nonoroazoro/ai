@@ -1,7 +1,6 @@
 ---
 name: create-git-commit
 description: Create Git commits using the repository's existing commit style. Use when asked to review and commit changes.
-allowed-tools: Bash(git:*)
 ---
 
 ## Workflow

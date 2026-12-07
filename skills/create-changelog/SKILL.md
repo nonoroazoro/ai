@@ -1,7 +1,6 @@
 ---
 name: create-changelog
 description: Generate changelog entries from Git history following Keep a Changelog. Use when preparing releases or release notes.
-allowed-tools: Bash(git:*)
 ---
 
 ## Workflow
