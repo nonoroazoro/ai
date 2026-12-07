@@ -1,4 +1,5 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "plugins",
   "description": "Personal Claude Code plugins",
   "owner": {
@@ -11,6 +12,10 @@
       "description": "Review code changes or repositories for correctness, security, performance, maintainability, unnecessary complexity, and technical debt",
       "category": "productivity",
       "source": "./skills/code-review",
+      "strict": false,
+      "skills": [
+        "./"
+      ],
       "homepage": "https://github.com/nonoroazoro/ai"
     },
     {
@@ -18,6 +23,10 @@
       "description": "Generate changelog entries from Git history following Keep a Changelog",
       "category": "productivity",
       "source": "./skills/create-changelog",
+      "strict": false,
+      "skills": [
+        "./"
+      ],
       "homepage": "https://github.com/nonoroazoro/ai"
     },
     {
@@ -25,6 +34,10 @@
       "description": "Create Git commits using the repository's existing commit style",
       "category": "productivity",
       "source": "./skills/create-git-commit",
+      "strict": false,
+      "skills": [
+        "./"
+      ],
       "homepage": "https://github.com/nonoroazoro/ai"
     },
     {
