@@ -6,7 +6,7 @@ Reusable AI agent skills and plugins for Claude Code, Codex, and Antigravity.
 
 General-purpose skills for compatible AI agents, following the [Agent Skills specification](https://agentskills.io/specification.md) and [skill creation best practices](https://agentskills.io/skill-creation/best-practices).
 
-- [**code-review**](skills/code-review/SKILL.md) - Review code changes for correctness, security, architecture, maintainability, and performance
+- [**code-review**](skills/code-review/SKILL.md) - Review code changes or repositories for correctness, security, architecture and module depth, UI animations and motion, performance, maintainability, dead code, unnecessary complexity, and technical debt
 - [**create-changelog**](skills/create-changelog/SKILL.md) - Generate changelog entries from Git history following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - [**create-git-commit**](skills/create-git-commit/SKILL.md) - Create Git commits using the repository's existing commit style
 
@@ -63,7 +63,7 @@ agy plugin install https://github.com/nonoroazoro/ai
 
 ### Git
 
-- [**code-review**](skills/code-review/SKILL.md) - Review code changes for correctness, security, architecture, maintainability, and performance
+- [**code-review**](skills/code-review/SKILL.md) - Review code changes or repositories for correctness, security, architecture and module depth, UI animations and motion, performance, maintainability, dead code, unnecessary complexity, and technical debt
 - [**create-changelog**](skills/create-changelog/SKILL.md) - Generate changelog entries from Git history following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - [**create-git-commit**](skills/create-git-commit/SKILL.md) - Create Git commits using the repository's existing commit style
 
