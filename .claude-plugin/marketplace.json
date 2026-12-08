@@ -10,7 +10,7 @@
     {
       "name": "code-review",
       "description": "Review code changes or repositories for correctness, security, architecture and module depth, UI animations and motion, performance, maintainability, dead code, unnecessary complexity, and technical debt. Use when reviewing diffs, pull requests, modules, repositories, architecture, or UI motion",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "category": "productivity",
       "source": "./skills/code-review",
       "strict": false,
@@ -22,7 +22,7 @@
     {
       "name": "create-changelog",
       "description": "Generate changelog entries from Git history following Keep a Changelog",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "category": "productivity",
       "source": "./skills/create-changelog",
       "strict": false,
@@ -34,7 +34,7 @@
     {
       "name": "create-git-commit",
       "description": "Create Git commits using the repository's existing commit style",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "category": "productivity",
       "source": "./skills/create-git-commit",
       "strict": false,
