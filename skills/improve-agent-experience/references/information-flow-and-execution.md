@@ -1,0 +1,68 @@
+# End-to-End Internal Information Flow and Execution Architecture
+
+Great Agent Experience (AX) depends on all three hops of information flow: inbound ergonomics, internal processing/state reuse, and outbound minimal-loss delivery. Eliminating unnecessary LLM round-trips often saves more tokens and latency than shrinking any single response.
+
+## 1. Optimize All Three Hops of Information Flow
+
+1. **Inbound (Agent → Service/CLI):** Accept batched workflows, intent-level actions, and escaping-free payloads so agents express a multi-step goal once.
+2. **Internal (Processing & State):** Route lightweight tasks past heavy engines, keep warm session state across stateless caller turns, aggregate/filter/dedup deterministically in code before serialization, and pass artifact file paths or handles instead of inlining megabytes of raw logs or diffs.
+3. **Outbound (Service/CLI → Agent):** Piggyback post-mutation deltas (`--observe`), return async job handles (`202 Accepted`) instead of blocking into timeouts, and surface deterministic shortcuts when applicable.
+
+## 2. Zero-Heavy-Runtime Fast Paths
+
+- **Universal runtime-launch registry:** Declare `launches_runtime: bool` per operation so reads, metadata queries, auth checks, state inspection, and teardown never boot heavy engines (containers, sandboxes, JVMs, browsers, or full indexers).
+- **For Web & Document Tools:** Try structured compact formats via content negotiation before rendering full pages:
+  1. `Accept: text/markdown, text/plain;q=0.9, text/html;q=0.7` (`source: "accept-markdown"`).
+  2. Markdown path conventions (`<path>.md` or `/index.md`).
+  3. Ancestor discovery indexes (`llms.txt` / `llms-full.txt`).
+  4. Lightweight HTML-to-markdown extraction, paired with `--outline`, `--filter <query>`, a streaming cap (`2 MiB`), and per-redirect domain checks.
+
+## 3. Intent-Level Operations, Multi-Step Batching, and Async Jobs
+
+- **Prefer intent-level operations over chatty CRUD:** When agents routinely chain 4 to 6 calls (create draft → attach item → validate → submit), provide one workflow endpoint or subcommand with clear rollback semantics.
+- **Batching with fail-fast and trailing observation:** Support `batch` via positional args or JSON stdin arrays (`[["create", ...], ["attach", ...], ["publish", ...]]`) alongside HTTP bulk endpoints. Add `--bail` to abort on the first failure before downstream steps corrupt state.
+- **Pre-planned trailing observation:** Run a side-effect-free dry-run parse over a batch to attach `--observe` **only** to the final mutating step, and suppress it when an explicit read already follows. Redact secrets before echoing failed batch items, and forbid global flags inside sub-items.
+- **Async handles for long operations (`202 Accepted`):** For builds, exports, or crawls exceeding ~5 to 10 seconds, return `202 Accepted` with `{ job_id, status_url, poll_after_ms }` rather than blocking until gateway or tool-call timeout.
+
+```text
+Bad (6 LLM turns + redundant full reads):
+  create draft → get draft → attach item → get draft → publish → get record
+
+Good (1 turn via batch/intent op + --bail + trailing --observe):
+  batch --bail --observe '[["draft create","..."],["draft attach","..."],["draft publish"]]'
+```
+
+## 4. Adaptive Protocol Shortcuts and Safe Fallback Ladders
+
+Whenever a fast direct path (direct RPC/HTTP, compiled query, cached shortcut) sits in front of an expensive fallback (full recompute, sandbox, or UI replay), combine speed with safety:
+
+- **Tiered fallback ladder:** Try the cheapest verified tier first and fall back gracefully to heavier execution only when the upper tier cannot satisfy environment or protocol constraints (for example in browser automation: `Direct HTTP → In-Page Fetch → UI Replay`).
+- **Persist winning tiers and invalidate on drift:** Save which tier succeeded per workflow so future runs jump straight to the working tier, and invalidate cached shortcuts automatically whenever response structure (`signature`) drifts.
+- **At-most-once write ledger:** Record any 2xx/3xx or ambiguous write outcome (`outcome_unknown`) so a mutation is **never** replayed on a lower fallback tier, and disable automatic redirects on write requests. Stop immediately on terminal blockers (`auth_expired`, `rate_limited`, `blocked`, `outcome_unknown`, `write_applied`) with actionable recovery advice.
+
+## 5. Persistent Daemons (CLI and Local Runtimes)
+
+*Applies to stateful CLIs or local runtimes with slow cold starts; network services are already persistent.*
+
+- **Detached daemon with atomic publication:** Auto-start background runtimes in a detached process group. Bind a `.tmp` socket/port, write `.pid`/`.version` metadata, then atomically `rename` the socket into place. Serialize concurrent startups with a per-session startup lock and restart stale `.version` daemons transparently.
+- **Clean shutdown handshake:** Drop the listener and unlink session files **before** sending the `close` acknowledgment so an immediate next command never connects to an exiting daemon.
+- **Idle reaping without disrupting humans:** Persist state and reap idle background daemons (for example after 1 hour), while exempting interactive or externally attached human sessions.
+- **Zero settle-sleep:** Probe socket connectivity directly instead of checking PIDs (PID-namespace safe). Remove arbitrary post-spawn sleeps; catch transient connect races and respawn-and-retry once.
+
+## 6. Idempotency, Optimistic Concurrency, and Safe Retry Boundaries
+
+Retrying blind failures causes duplicate mutations and lost updates across both local IPC and HTTP/RPC APIs.
+
+- **Local IPC / CLI wire-boundary split (`not-sent` vs. `outcome-unknown`):** Retry `not-sent` (0 bytes transmitted) freely. Retry `outcome-unknown` (bytes transmitted before disconnect/timeout) **only** for an explicit read-only allowlist; for mutations, return `code: "outcome_unknown"` so the agent verifies state before retrying. Compute read timeouts from operation timeout plus headroom.
+- **HTTP / RPC `Idempotency-Key`:** Accept client-supplied `Idempotency-Key` headers on mutating endpoints (`POST`/`PATCH`/`DELETE`), caching the deterministic response within an expiry window so safe network retries never double-execute.
+- **Optimistic concurrency (`If-Match` / `ETag` / `version`):** Require or honor revision tokens on updates. When state changed concurrently, fail closed with `409 Conflict`, returning the current `etag`/`version` and conflicting diff so the agent merges cleanly instead of overwriting blindly.
+
+## 7. Stateless Caller Isolation and Transactional State
+
+- **CLI / Multi-Agent Local Isolation:**
+  - **Worktree-scoped deterministic IDs:** Provide `<cli> session id --scope worktree` hashing the canonical git root or CWD to `<prefix>-<hash12>`, and instruct agents to pass `--session <id>` explicitly rather than relying on shell `export` across turns.
+  - **Admission caps without eviction:** Enforce `--max-sessions <n>` by rejecting new sessions with a clear quota error rather than killing another agent's active session (exempting `close`).
+  - **Atomic resource pinning and transactional state (`--restore`):** Persist target bindings (`0o600` + `fsync` + `rename`) so pinned sessions fail closed (`resource_gone` / `resource_locked`) instead of hijacking another agent's resource. Run idle-only autosaves (using a non-blocking lock) via temporary candidate file → JSON verify → `.previous` rotation → atomic `rename`, skipping autosave whenever post-restore validation fails so blank sessions never overwrite valid credentials.
+- **HTTP / Distributed Service Isolation:**
+  - Require explicit session, tenant, or workspace tokens in headers/params rather than ambient server state.
+  - Bind exclusive resources via explicit leases that return `resource_gone` or `resource_locked` with owner metadata instead of silently stealing active leases.

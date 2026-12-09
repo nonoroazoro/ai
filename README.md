@@ -9,6 +9,7 @@ General-purpose skills for compatible AI agents, following the [Agent Skills spe
 - [**code-review**](skills/code-review/SKILL.md) - Review code changes or repositories for correctness, security, architecture and module depth, UI animations and motion, performance, maintainability, dead code, unnecessary complexity, and technical debt
 - [**create-changelog**](skills/create-changelog/SKILL.md) - Generate changelog entries from Git history following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - [**create-git-commit**](skills/create-git-commit/SKILL.md) - Create Git commits using the repository's existing commit style
+- [**improve-agent-experience**](skills/improve-agent-experience/SKILL.md) - Review, design, and improve Agent Experience (AX) across CLIs, HTTP/RPC APIs, services, MCP/tool servers, SDKs, and internal agent pipelines
 
 ---
 
@@ -60,6 +61,7 @@ agy plugin install https://github.com/nonoroazoro/ai
 
 - [**figma-to-code**](plugins/skills/figma-to-code) - Figma design to frontend code, `Agent Teams` version **(Recommended)**
 - [**figma-to-code-subagents**](plugins/skills/figma-to-code-subagents) - Figma design to frontend code, `Subagents` version
+- [**improve-agent-experience**](skills/improve-agent-experience/SKILL.md) - Review, design, and improve Agent Experience (AX) across CLIs, HTTP/RPC APIs, services, MCP/tool servers, SDKs, and internal agent pipelines
 
 ### Git
 
