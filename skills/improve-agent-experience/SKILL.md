@@ -84,8 +84,8 @@ Load **only** the reference file(s) matching the target subsystem. Never load al
 ## Output Formats
 
 **Strict Formatting Contract:**
-- Render all comparisons, scorecards, findings, and verification checks as Markdown tables using the exact columns below; never use bullet lists or prose paragraphs instead.
-- Keep `Before`/`Current` and `After`/`Target` in separate columns. Label numbers `Measured` or `Est.`; never leave `Preservation Guard` or `Evidence` blank.
+- **Language:** Write headings, column titles, status labels, and prose in the conversation language per active rules (keep technical terms, flags, and paths in English); templates define structure only.
+- **Tables:** Keep the column layout below (no bullet/prose downgrades) with `Before`/`Current` and `After`/`Target` separate; mark measured vs. estimated values and fill every guard/evidence cell.
 
 ### Review Mode Report
 
@@ -142,4 +142,4 @@ Surfaces & tier: <CLI / HTTP API / MCP / SDK / Pipeline> (<Small / Medium / Larg
 - All 6 Lossless Invariants pass on every existing or proposed optimization.
 - Every finding names exact files, quantified cost/risk, and a concrete replacement pattern.
 - In Improve/Design mode, regression guards and real execution checks pass after final edits.
-- Final output follows the table-first Report format (no bullet downgrades; label `Measured` vs. `Est.`).
+- Final output matches conversation language and table layout (no bullets; measured vs. estimated marked).
