@@ -75,34 +75,6 @@
         "./"
       ],
       "homepage": "https://github.com/nonoroazoro/ai"
-    },
-    {
-      "name": "improve-prompt",
-      "description": "Optimize prompts for AI agents and skills",
-      "category": "development",
-      "source": "./plugins/skills/improve-prompt",
-      "homepage": "https://github.com/nonoroazoro/ai"
-    },
-    {
-      "name": "mcp-manager",
-      "description": "MCP lifecycle management",
-      "category": "productivity",
-      "source": "./plugins/agents/mcp-manager",
-      "homepage": "https://github.com/nonoroazoro/ai"
-    },
-    {
-      "name": "memory-builder",
-      "description": "Knowledge graph management",
-      "category": "productivity",
-      "source": "./plugins/agents/memory-builder",
-      "homepage": "https://github.com/nonoroazoro/ai"
-    },
-    {
-      "name": "tester",
-      "description": "Analyze, generate, and execute test cases",
-      "category": "productivity",
-      "source": "./plugins/agents/tester",
-      "homepage": "https://github.com/nonoroazoro/ai"
     }
   ]
 }

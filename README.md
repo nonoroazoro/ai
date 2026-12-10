@@ -59,8 +59,6 @@ agy plugin install https://github.com/nonoroazoro/ai
 
 ### Coding
 
-- [**figma-to-code**](plugins/skills/figma-to-code) - Figma design to frontend code, `Agent Teams` version **(Recommended)**
-- [**figma-to-code-subagents**](plugins/skills/figma-to-code-subagents) - Figma design to frontend code, `Subagents` version
 - [**improve-agent-experience**](skills/improve-agent-experience/SKILL.md) - Review, design, and improve Agent Experience (AX) across CLIs, HTTP/RPC APIs, services, MCP/tool servers, SDKs, and internal agent pipelines
 
 ### Git
@@ -69,9 +67,7 @@ agy plugin install https://github.com/nonoroazoro/ai
 - [**create-changelog**](skills/create-changelog/SKILL.md) - Generate changelog entries from Git history following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - [**create-git-commit**](skills/create-git-commit/SKILL.md) - Create Git commits using the repository's existing commit style
 
-### Misc
+### Archive
 
-- [**improve-prompt**](plugins/skills/improve-prompt) - Optimize prompts for AI agents and skills
-- [**mcp-manager**](plugins/skills/mcp-manager) - MCP lifecycle management
-- [**memory-builder**](plugins/skills/memory-builder) - Knowledge graph management
-- [**tester**](plugins/skills/tester) - Analyze, generate, and execute test cases
+- [**figma-to-code**](plugins/skills/figma-to-code) - Figma design to frontend code, `Agent Teams` version
+- [**figma-to-code-subagents**](plugins/skills/figma-to-code-subagents) - Figma design to frontend code, `Subagents` version
