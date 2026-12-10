@@ -21,15 +21,23 @@ Great Agent Experience (AX) depends on all three hops of information flow: inbou
 
 - **Prefer intent-level operations over chatty CRUD:** When agents routinely chain 4 to 6 calls (create draft → attach item → validate → submit), provide one workflow endpoint or subcommand with clear rollback semantics.
 - **Batching with fail-fast and trailing observation:** Support `batch` via positional args or JSON stdin arrays (`[["create", ...], ["attach", ...], ["publish", ...]]`) alongside HTTP bulk endpoints. Add `--bail` to abort on the first failure before downstream steps corrupt state.
+- **Partial completion and safe resume for non-transactional batches:** Unless the backend executes the entire batch atomically, stopping on first failure leaves earlier steps committed. Report explicit per-step outcomes (`completed` with created resource IDs/artifacts, `failed`, `outcome_unknown`, and `skipped`) so callers recover without duplicating earlier writes: for input or business failures (such as `validation_error`), keep already-created resource IDs, fix the failed step's arguments, and execute the remaining steps directly without reusing an old `Idempotency-Key` on a modified payload; for identical-payload retry eligibility, follow Section 6.
 - **Pre-planned trailing observation:** Run a side-effect-free dry-run parse over a batch to attach `--observe` **only** to the final mutating step, and suppress it when an explicit read already follows. Redact secrets before echoing failed batch items, and forbid global flags inside sub-items.
 - **Async handles for long operations (`202 Accepted`):** For builds, exports, or crawls exceeding synchronous tool budgets (for example ~5 to 10 seconds), return `202 Accepted` with `{ job_id, status_url, poll_after_ms }` rather than blocking until gateway or tool-call timeout.
 
 ```text
-Bad (6 LLM turns + redundant full reads):
+Bad (6 sequential calls, up to 6 turns depending on harness + redundant full reads):
   create draft → get draft → attach item → get draft → publish → get record
 
-Good (1 turn via batch/intent op + --bail + trailing --observe):
+Good (1 batched call via batch/intent op + --bail + trailing --observe):
   batch --bail --observe '[["draft","create","..."],["draft","attach","..."],["draft","publish"]]'
+
+Good partial-failure output (safe resume without creating a second draft):
+  { "success": false, "steps": [
+    { "step": 0, "status": "completed", "resource_id": "drf_1" },
+    { "step": 1, "status": "failed", "code": "validation_error" },
+    { "step": 2, "status": "skipped" }
+  ] }  # keep drf_1; fix step 1 args, run `draft attach drf_1 ...`, then `draft publish drf_1` (do not reuse old Idempotency-Key on modified args; see Section 6)
 ```
 
 ## 4. Adaptive Protocol Shortcuts and Safe Fallback Ladders
@@ -58,12 +66,12 @@ Retrying blind failures causes duplicate mutations and lost updates across both 
   - **Scope, TTL, and payload match:** Scope keys by tenant/caller plus operation within a bounded retention window (TTL), and reject same-key retries whose request payload fingerprint differs (for example `422` or `409`).
   - **Concurrency and failure boundaries:** Reserve the key atomically before side effects (such as an `in_progress` state) with deterministic concurrent replay behavior (wait for completion or return a retryable in-progress conflict). Release reservations on pre-commit transient failures so safe same-key retries succeed, and replay committed or terminal outcomes within TTL.
   - **Crash-safe persistence and verification:** Persist the idempotency record atomically with the state mutation where possible; when calling external downstream writers, pass a stable idempotency key downstream and reconcile uncertain outcomes instead of re-executing blindly. Verify one effect under simultaneous retries and on a retry after commit before response delivery.
-- **HTTP preconditions (`If-Match`) vs. application version conflicts:** Return **`412 Precondition Failed`** (RFC 9110 section 13.2.2, subject to the already-succeeded exception) when an HTTP `If-Match` or `If-Unmodified-Since` precondition fails, leaving the resource unchanged. Use **`409 Conflict`** for application-level revision/version or business-state conflicts. In both cases, return the current `etag`/`version` and conflicting diff so the agent merges cleanly instead of overwriting blindly.
+- **HTTP preconditions (`If-Match`) vs. application version conflicts:** Return **`412 Precondition Failed`** (RFC 9110 section 13.2.2, subject to the already-succeeded exception) when an HTTP `If-Match` or `If-Unmodified-Since` precondition fails, leaving the resource unchanged. Use **`409 Conflict`** for application-level revision/version or business-state conflicts. In both cases, return the current `etag`/`version` and, when available and authorized to read, the conflicting diff so the agent merges cleanly instead of overwriting blindly.
 
 ## 7. Stateless Caller Isolation and Transactional State
 
 - **CLI / Multi-Agent Local Isolation:**
-  - **Worktree-scoped deterministic IDs:** Provide `<cli> session id --scope worktree` hashing the canonical git root or CWD to `<prefix>-<hash12>`, and instruct agents to pass `--session <id>` explicitly rather than relying on shell `export` across turns.
+  - **Worktree-scoped deterministic IDs:** Provide `<cli> session id --scope worktree` hashing the canonical git root or CWD to `<prefix>-<hash12>` for single-agent continuity across turns, and instruct agents to pass `--session <id>` explicitly rather than relying on shell `export`. When multiple isolated agents share one worktree, assign distinct per-agent session IDs instead.
   - **Admission caps without eviction:** Enforce `--max-sessions <n>` by rejecting new sessions with a clear quota error rather than killing another agent's active session (exempting `close`).
   - **Atomic resource pinning and transactional state (`--restore`):** Persist target bindings (`0o600` + `fsync` + `rename`) so pinned sessions fail closed (`resource_gone` / `resource_locked`) instead of hijacking another agent's resource. Run idle-only autosaves (using a non-blocking lock) via temporary candidate file → JSON verify → `.previous` rotation → atomic `rename`, skipping autosave whenever post-restore validation fails so blank sessions never overwrite valid credentials.
 - **HTTP / Distributed Service Isolation:**

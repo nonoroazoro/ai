@@ -10,7 +10,7 @@
     {
       "name": "code-review",
       "description": "Review code changes or repositories for correctness, security, architecture and module depth, UI animations and motion, performance, maintainability, dead code, unnecessary complexity, and technical debt. Use when reviewing diffs, pull requests, modules, repositories, architecture, or UI motion",
-      "version": "1.0.8",
+      "version": "1.0.9",
       "category": "productivity",
       "source": "./skills/code-review",
       "strict": false,
@@ -22,7 +22,7 @@
     {
       "name": "create-changelog",
       "description": "Generate changelog entries from Git history following Keep a Changelog",
-      "version": "1.0.8",
+      "version": "1.0.9",
       "category": "productivity",
       "source": "./skills/create-changelog",
       "strict": false,
@@ -34,7 +34,7 @@
     {
       "name": "create-git-commit",
       "description": "Create Git commits using the repository's existing commit style",
-      "version": "1.0.8",
+      "version": "1.0.9",
       "category": "productivity",
       "source": "./skills/create-git-commit",
       "strict": false,
@@ -67,7 +67,7 @@
     {
       "name": "improve-agent-experience",
       "description": "Review, design, and improve Agent Experience (AX) across CLIs, HTTP/RPC APIs, services, MCP/tool servers, SDKs, and internal agent pipelines. Use when asked to make a tool, API, or service more AI-friendly, reduce token usage without losing accuracy, eliminate round-trips, or fix agent failure modes across outputs, schemas, batching, state, errors, or discovery. Not for human-only visual UI/UX or generic code-style reviews",
-      "version": "1.0.8",
+      "version": "1.0.9",
       "category": "development",
       "source": "./skills/improve-agent-experience",
       "strict": false,

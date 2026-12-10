@@ -14,7 +14,7 @@ Compressing payloads improves Agent Experience (AX) only when noise is removed a
 
 ## 2. Compact Defaults with Structured Escape Hatches
 
-- **CLI:** Default to raw indented semantic text (30% to 60% fewer tokens for LLMs than repeated JSON keys and quotes) with `--json` as the scripting escape hatch. Disable ANSI color by default (`NO_COLOR` > explicit opt-in env > off), separate `stdout` (data) from `stderr` (notices, warnings, errors), keep acks terse (`✓ Done`), and print an empty line for absent optional values.
+- **CLI:** Default to raw indented semantic text (typically fewer tokens for LLMs than repeated JSON keys and quotes, depending on tokenizer and payload) with `--json` as the scripting escape hatch. Disable ANSI color by default (`NO_COLOR` > explicit opt-in env > off), separate `stdout` (data) from `stderr` (notices, warnings, errors), keep acks terse (`✓ Done`), and print an empty line for absent optional values.
 - **HTTP / RPC API and Service:** Return slim default projections (omitting `null` fields, default flags, and verbose relations) and expose `?view=full` as an explicit escape hatch. Keep response bodies focused on domain payloads and place rate-limit or trace metadata in headers.
 - **MCP / SDK:** Return concise semantic text or slim typed summary structs by default with an optional `full` flag.
 - **Consistent JSON contract per surface:** Standardize on one predictable JSON response and error shape across a surface (for example a uniform envelope `{ success, data, error, code?, warning? }` for CLI `--json`/RPC, or direct domain payloads paired with HTTP status codes and structured error objects such as RFC 9457 Problem Details for REST APIs); never mix incompatible top-level shapes across endpoints.
@@ -22,7 +22,7 @@ Compressing payloads improves Agent Experience (AX) only when noise is removed a
 ## 3. Short Opaque Handles (`@eN`, `r1`, `t2`)
 
 - **Replace verbose identifiers with monotonic short handles:** Assign short handles on a listing or snapshot pass and accept them directly in subsequent actions, reducing argument tokens and quoting mistakes.
-- **Never recycle handle IDs:** Increment counters monotonically per document, snapshot, or session. Reusing an old handle after the underlying item disappears causes silent wrong-target mutations when an agent acts from earlier context.
+- **Never recycle handle IDs:** Increment counters monotonically across the session, or require a snapshot generation/revision token on every handle lookup so stale-snapshot handles fail closed. Reusing an old bare handle after refresh or item removal causes silent wrong-target mutations when an agent acts from earlier context.
 - **Report removals and stage transactionally:** Emit `removed_ids` on refreshes. Build new handle tables in a staged copy and commit only after capture succeeds; if a scoped query fails or mutates mid-capture, keep the previous live handle table intact.
 
 ## 4. Multi-Axis Scoping and Cursor Pagination
@@ -33,7 +33,7 @@ Give callers orthogonal levers to pull exact slices without losing orientation:
   - **Task-focused / actionable views (`-i` / `?interactive=true` / `?summary=true`):** Retain actionable items and named content while passing structural children through transparently.
   - **Linear `O(N)` branch pruning (`-c` / `?compact=true`):** Walk trees with a monotonic-indent stack to drop empty structural branches while keeping handles, values, visible/status text, and their direct ancestors.
   - **Depth, region, and blocking-context auto-focus:** Enforce depth caps (`-d`), scope to a target region (`-s`) while still tracking handles globally so outside items are not falsely marked removed, and when a blocking modal, lock, or active gate makes background items unactionable, narrow default output to the active blocking context and note what is masked.
-- **API / Service collection pagination:** Use opaque cursors (`next_cursor`, `has_more`, plus optional `total` per Section 6) rather than offset pagination, which drifts and duplicates or skips rows under concurrent writes.
+- **API / Service collection pagination:** Use opaque keyset cursors (stable ordering plus a unique tie-breaker, returning `next_cursor`, `has_more`, and optional `total` per Section 6) rather than offset pagination, which drifts and duplicates or skips rows under concurrent writes.
 
 ## 5. Demand-Only Disambiguation Hints
 
@@ -50,7 +50,7 @@ When compact trees or slim lists strip enclosing structure, sibling items with i
 Filter, project, and cap inside the CLI or service before serializing tokens to the model.
 
 - **Projection flags/params:** Support `--where field=value` (dot-path, case-insensitive match), `--fields a,b.c` / `?fields=a,b.c` sparse fieldsets, and `--limit N`.
-- **Primary-collection detection:** When API payloads wrap lists inside envelopes (for example GraphQL `{ data: { orders: [...] }, extensions: ... }`), locate the primary object array deterministically.
+- **Primary-collection selection:** When API payloads wrap lists inside envelopes (for example GraphQL `{ data: { orders: [...] }, extensions: ... }`), bind projection to a schema-declared path or explicit caller selector rather than a first-array heuristic, failing closed when multiple sibling arrays make selection ambiguous.
 - **Explicit completeness and continuation semantics:** Always report partialness (`has_more` / `truncated: true`, `showing`) and a usable continuation cursor or pull-more flag (`next_cursor`). Include exact `total` and `matched` when cheaply available or required by the task; do not force full-table scans on cursor-paginated backends or live streams (omit `total` or mark it unknown while preserving `has_more` and `next_cursor`). Reject unknown `--fields` keys on typed schemas (or emit an explicit warning on dynamic payloads) so typos never silently yield misleading empty objects.
 
 ```text
@@ -66,20 +66,21 @@ Good (when exact counts are cheaply available or required):
 
 ## 7. Revisioned Delta Protocols (`--delta`)
 
-- **Three response modes:** (1) `unchanged (revision N)` (~99% token savings), (2) `delta` (structured handle adds/removes/replaces + exact line splice + readable Myers `@@ line N` hunks), and (3) `full` fallback on first read, explicit `--full`, resource/URL change, or option/scope change.
+- **Three response modes:** (1) `unchanged (revision N)` (minimal unchanged ack), (2) `delta` (structured handle adds/removes/replaces + exact line splice + readable Myers `@@ line N` hunks), and (3) `full` fallback on first read, explicit `--full`, resource/URL change, option/scope change, or missing/mismatched `base_revision`.
+- **Consumer-bound base revisions:** Have delta consumers send their held `base_revision` (or `since_revision`), include both `base_revision` and resulting `revision` in delta responses, and validate the caller's base before splicing. If that base was lost, evicted, or belongs to a different consumer state in the same session, fall back to `full` so a dropped response never corrupts downstream snapshots.
 - **Thresholded full fallback:** Compare serialized delta candidates (`delta + hunks`, then `splice-only delta`) against full size (for example ~70%, `delta_bytes * 10 < full_bytes * 7`). Send `full` whenever a patch reaches the threshold.
 - **Bounded diff compute:** Guard diffing with byte, line, and wall-time caps (for example `512 KiB`, `20,000 lines`, `50 ms`) and bound per-session revision caches (for example LRU 32 sessions).
 
 ## 8. Action-Coupled Observation (`--observe`)
 
-- **Mutate-only attachment:** Attach an observation object (for example `data.observation` in an envelope or a top-level `observation` field, continuing the session's delta baseline or compact interactive delta) only on mutating operations, skipping pure reads and failed primary commands.
+- **Mutate-only attachment:** Attach an observation object (for example `data.observation` in an envelope or a top-level `observation` field, continuing the session's delta baseline after validating `base_revision` with `full` fallback on miss, or using a compact interactive delta) only on mutating operations, skipping pure reads and failed primary commands.
 - **Short timeout + atomic rollback:** Run observation inside a short timeout (for example `5 s`) after checkpointing handle tables and delta baselines. On timeout or error, roll back all observation state changes and still return the primary mutation result with `observation: { error: ... }`.
 - **Explicit skip codes:** If observation cannot safely execute (blocking prompt, confirmation gate, unsupported backend), emit `skipped: "<reason>"` rather than blocking or guessing.
 
-## 9. Conditional Reads (`ETag` / `--if-changed`) and Noise-Stripped Diffing
+## 9. Conditional Reads (`ETag` / `--if-changed`) and Exact vs. Approximate Diffing
 
 - **Conditional requests and canonical hashing:** For APIs, support `ETag`/`If-None-Match` (`304 Not Modified`). For heavy or rendered captures, hash decoded canonical bytes (such as normalized JSON payloads or decoded raw pixel buffers) rather than container metadata so timestamps never trigger false diffs.
-- **Non-drifting baseline:** When change falls below `--threshold`, skip writing files, omit heavy multimodal payloads, return `unchanged (revision N, X% changed)`, and **do not advance the stored baseline** so gradual drift still accumulates and triggers.
+- **Exact diffs for decision-bearing data; approximate thresholds only for visual/multimodal observations:** Never suppress changes to identity, permissions, actionability, or decision-bearing state fields below a percentage `--threshold` (a one-character permission flip can carry the entire decision and must report the changed field and value). Apply `--threshold` suppression only to explicitly approximate observations (such as rendered pixel buffers), where sub-threshold changes skip writing files, omit heavy multimodal payloads, return `unchanged (revision N, X% changed)`, and **do not advance the stored baseline** so gradual drift still accumulates and triggers.
 - **Strip ephemeral handles before diffing:** Use a state-machine parser to strip ephemeral handle annotations (`ref=e12`) outside quoted literals before running diffs so ID renumbering never creates noisy false diffs.
 
 ## 10. Lossless-Aware Output Budgets (`--max-output`)

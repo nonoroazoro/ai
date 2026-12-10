@@ -18,7 +18,7 @@ Dropping essential signal forces extra round-trips, guessing, wrong mutations, a
 1. **Never delete signal; only delete noise.** Strip ANSI escapes, chrome, empty wrappers, null boilerplate, and unchanged state. Keep identity, causality, status text, meaningful source Unicode, and error details.
 2. **Never collapse distinguishability.** Disambiguate colliding items on demand with zero overhead when unique. Never truncate callable IDs, handles, or tool names.
 3. **Never hide loss or truncation.** Filtered, sliced, or capped outputs must return explicit partialness and continuation metadata (`has_more`, `truncated: true`, `showing`, `next_cursor`/pull-more flag), plus `total` and `matched` when cheaply available or required.
-4. **Never drop common-path signal in ways that force extra turns or guessing.** Dropping signal needed on normal paths forces follow-up calls, guesswork, and higher total cost. Deterministic on-demand fetches for rare or deep details are valid when they reduce total workload tokens, turns, and latency without hurting accuracy.
+4. **Never drop common-path signal in ways that force extra turns or guessing.** Dropping signal needed on normal paths forces follow-up calls, guesswork, and higher total cost. Deterministic on-demand fetches for rare or deep details are valid under explicit cost trade-offs: set the primary objective and acceptable guardrails (accuracy, latency, and turn budgets) upfront, and report each metric's delta independently.
 5. **Never guess under ambiguity or stale state.** Before mutating, verify target identity continuity (immutable ID/non-recycled handle plus revision precondition when needed); never retarget writes via semantic label matching alone. Fail closed, name the exact blocker or conflict, and emit the exact refresh or recovery action.
 6. **Never compress away error causality or trust boundaries.** Preserve machine codes, `retryable` hints, root causes, recovery commands, and trust boundaries. Shield critical errors from truncation.
 
@@ -47,10 +47,10 @@ Choose optimization layers by **risk and bottleneck profile**, not operation cou
 | --- | --- | --- |
 | 1. Compression & Projection | Compact defaults, monotonic short handles, server filtering/projection, cursor pagination, auto-focus | Keep status text, ancestors, and meaningful Unicode; disambiguate collisions on demand; emit explicit completeness |
 | 2. Output Budgets & Signal | ANSI off by default, stdout/stderr separation, terse acks, UTF-8/JSON-safe output caps | Mark absent values (`null`/empty line); emit `showing` / `has_more` + pull-more hint; keep trust boundaries intact |
-| 3. Deltas & Observation | Revisioned deltas (`unchanged` + thresholded patch), post-mutation observation, conditional reads, clean diffs | Fall back to full output on scope/threshold change; atomic rollback on observe error; non-drifting baselines |
-| 4. Internal Flow & Execution | Zero-heavy-runtime fast paths, fail-fast batching + trailing observe, async jobs, fallback ladders, persistent daemons | `not-sent` vs. `outcome-unknown` retry split, scoped idempotency (concurrent/crash safe) + `If-Match` (`412`), write-once ledger, pass paths |
+| 3. Deltas & Observation | Revisioned deltas (`unchanged` + thresholded patch), post-mutation observation, conditional reads, clean diffs | Validate caller `base_revision` (`full` fallback on miss); exact diffs for decision-bearing data (percentage thresholds only for approximate visual/multimodal observations); atomic rollback on observe error; non-drifting baselines |
+| 4. Internal Flow & Execution | Zero-heavy-runtime fast paths, fail-fast batching + trailing observe, async jobs, fallback ladders, persistent daemons | `not-sent` vs. `outcome-unknown` retry split, scoped idempotency (concurrent/crash safe) + `If-Match` (`412`), per-step partial-completion status + safe batch resume, write-once ledger, pass paths |
 | 5. Discovery & Schemas | 3-layer docs, domain profiles + pagination, scoped declared schemas + concise shared contract, schema hygiene | Keep typed schemas (never one raw `argv` tool); declare every callable arg; test routing coverage; Levenshtein arg hints |
-| 6. Fail-Closed Precision | Precondition checks, exact blocker names, machine `code`/`retryable`/retry hints, read-only self-diagnostics | Verify target identity continuity before writes; refuse ambiguous fallbacks; never recycle handles; truncate-proof quota errors |
+| 6. Fail-Closed Precision | Precondition checks, exact blocker names, machine `code`/`retryable`/retry hints, read-only self-diagnostics | Bind writes (including idempotent mutations and UI confirmations) to target identity and current content/revision; semantic fallback read-only; never recycle handles; truncate-proof quota errors |
 | 7. Ergonomics & Isolation | Consistent naming, escaping-free inputs, explicit session/tenant scoping, canonical operation registry | Never rely on ambient shell state; pin resources (fail closed); guard autosave with restore checks |
 | 8. Trust & Verification | Dispatch action policies, CSPRNG fences (untrusted data, defense-in-depth), repo config allowlist, fail-closed security config, benchmarks | Neutralize spoofed fences and bidi/control chars; zero secret echo; pair size indicators with real-state/usage evals |
 
@@ -68,10 +68,10 @@ Do not edit files unless explicitly asked.
 
 ### Improve / Design Mode
 
-1. **Set dual baselines.** Record target workflows (common and rare), baseline tokens/turns/calls, and accuracy criteria.
+1. **Set objective and baselines.** Declare the primary objective and guardrails, then record target workflows (common and rare), baseline tokens/turns/calls, and accuracy criteria.
 2. **Fix P0/P1 safety and invariant violations first** (wrong-target/duplicate writes, security bypasses, silent truncation, ambiguous IDs, opaque errors) before compressing.
 3. **Apply the 8 Pillars proportionally** across parsing, internal processing, output formatting, and discovery.
-4. **Add guards and verify dual metrics.** Ship CI size/routing/parity checks and real-state behavioral evals verifying lower cost with no regression on the tested suite (following the evidence rules in `references/progressive-discovery-and-schemas.md`).
+4. **Add guards and verify dual metrics.** Ship CI size/routing/parity checks and real-state behavioral evals verifying the declared primary objective within guardrails and no regression on the tested suite (following `references/progressive-discovery-and-schemas.md`).
 5. **Emit the Improvement Report** using the table format below.
 
 ## Load References On Demand
