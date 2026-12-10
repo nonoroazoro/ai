@@ -4,9 +4,9 @@ Great Agent Experience (AX) depends on all three hops of information flow: inbou
 
 ## 1. Optimize All Three Hops of Information Flow
 
-1. **Inbound (Agent → Service/CLI):** Accept batched workflows, intent-level actions, and escaping-free payloads so agents express a multi-step goal once.
-2. **Internal (Processing & State):** Route lightweight tasks past heavy engines, keep warm session state across stateless caller turns, aggregate/filter/dedup deterministically in code before serialization, and pass artifact file paths or handles instead of inlining megabytes of raw logs or diffs.
-3. **Outbound (Service/CLI → Agent):** Piggyback post-mutation deltas (`--observe`), return async job handles (`202 Accepted`) instead of blocking into timeouts, and surface deterministic shortcuts when applicable.
+1. **Inbound (Agent → Service/CLI):** Accept batched workflows, intent-level actions, and escaping-free payloads so agents express multi-step goals in one request.
+2. **Internal (Processing & State):** Bypass heavy runtimes on lightweight paths, reuse warm session state across stateless caller turns, aggregate/filter/dedup deterministically in code, and pass artifact paths or handles instead of inlining megabyte blobs.
+3. **Outbound (Service/CLI → Agent):** Piggyback compact post-mutation state when helpful, return async job handles instead of blocking into timeouts, and surface deterministic shortcuts when applicable.
 
 ## 2. Zero-Heavy-Runtime Fast Paths
 
@@ -15,26 +15,26 @@ Great Agent Experience (AX) depends on all three hops of information flow: inbou
   1. `Accept: text/markdown, text/plain;q=0.9, text/html;q=0.7` (`source: "accept-markdown"`).
   2. Markdown path conventions (`<path>.md` or `/index.md`).
   3. Ancestor discovery indexes (`llms.txt` / `llms-full.txt`).
-  4. Lightweight HTML-to-markdown extraction, paired with `--outline`, `--filter <query>`, a streaming cap (`2 MiB`), and per-redirect domain checks.
+  4. Lightweight HTML-to-markdown extraction, paired with `--outline`, `--filter <query>`, a streaming cap (for example `2 MiB`), and per-redirect domain checks.
 
 ## 3. Intent-Level Operations, Multi-Step Batching, and Async Jobs
 
 - **Prefer intent-level operations over chatty CRUD:** When agents routinely chain 4 to 6 calls (create draft → attach item → validate → submit), provide one workflow endpoint or subcommand with clear rollback semantics.
 - **Batching with fail-fast and trailing observation:** Support `batch` via positional args or JSON stdin arrays (`[["create", ...], ["attach", ...], ["publish", ...]]`) alongside HTTP bulk endpoints. Add `--bail` to abort on the first failure before downstream steps corrupt state.
 - **Pre-planned trailing observation:** Run a side-effect-free dry-run parse over a batch to attach `--observe` **only** to the final mutating step, and suppress it when an explicit read already follows. Redact secrets before echoing failed batch items, and forbid global flags inside sub-items.
-- **Async handles for long operations (`202 Accepted`):** For builds, exports, or crawls exceeding ~5 to 10 seconds, return `202 Accepted` with `{ job_id, status_url, poll_after_ms }` rather than blocking until gateway or tool-call timeout.
+- **Async handles for long operations (`202 Accepted`):** For builds, exports, or crawls exceeding synchronous tool budgets (for example ~5 to 10 seconds), return `202 Accepted` with `{ job_id, status_url, poll_after_ms }` rather than blocking until gateway or tool-call timeout.
 
 ```text
 Bad (6 LLM turns + redundant full reads):
   create draft → get draft → attach item → get draft → publish → get record
 
 Good (1 turn via batch/intent op + --bail + trailing --observe):
-  batch --bail --observe '[["draft create","..."],["draft attach","..."],["draft publish"]]'
+  batch --bail --observe '[["draft","create","..."],["draft","attach","..."],["draft","publish"]]'
 ```
 
 ## 4. Adaptive Protocol Shortcuts and Safe Fallback Ladders
 
-Whenever a fast direct path (direct RPC/HTTP, compiled query, cached shortcut) sits in front of an expensive fallback (full recompute, sandbox, or UI replay), combine speed with safety:
+*Optional for simple single-path services.* When a fast direct path (direct RPC/HTTP, compiled query, cached shortcut) sits in front of an expensive fallback (full recompute, sandbox, or UI replay), combine speed with safety:
 
 - **Tiered fallback ladder:** Try the cheapest verified tier first and fall back gracefully to heavier execution only when the upper tier cannot satisfy environment or protocol constraints (for example in browser automation: `Direct HTTP → In-Page Fetch → UI Replay`).
 - **Persist winning tiers and invalidate on drift:** Save which tier succeeded per workflow so future runs jump straight to the working tier, and invalidate cached shortcuts automatically whenever response structure (`signature`) drifts.
@@ -54,8 +54,11 @@ Whenever a fast direct path (direct RPC/HTTP, compiled query, cached shortcut) s
 Retrying blind failures causes duplicate mutations and lost updates across both local IPC and HTTP/RPC APIs.
 
 - **Local IPC / CLI wire-boundary split (`not-sent` vs. `outcome-unknown`):** Retry `not-sent` (0 bytes transmitted) freely. Retry `outcome-unknown` (bytes transmitted before disconnect/timeout) **only** for an explicit read-only allowlist; for mutations, return `code: "outcome_unknown"` so the agent verifies state before retrying. Compute read timeouts from operation timeout plus headroom.
-- **HTTP / RPC `Idempotency-Key`:** Accept client-supplied `Idempotency-Key` headers on mutating endpoints (`POST`/`PATCH`/`DELETE`), caching the deterministic response within an expiry window so safe network retries never double-execute.
-- **Optimistic concurrency (`If-Match` / `ETag` / `version`):** Require or honor revision tokens on updates. When state changed concurrently, fail closed with `409 Conflict`, returning the current `etag`/`version` and conflicting diff so the agent merges cleanly instead of overwriting blindly.
+- **HTTP / RPC `Idempotency-Key`:** Accept client-supplied `Idempotency-Key` headers on mutating endpoints (`POST`/`PATCH`/`DELETE`) with these guarantees:
+  - **Scope, TTL, and payload match:** Scope keys by tenant/caller plus operation within a bounded retention window (TTL), and reject same-key retries whose request payload fingerprint differs (for example `422` or `409`).
+  - **Concurrency and failure boundaries:** Reserve the key atomically before side effects (such as an `in_progress` state) with deterministic concurrent replay behavior (wait for completion or return a retryable in-progress conflict). Release reservations on pre-commit transient failures so safe same-key retries succeed, and replay committed or terminal outcomes within TTL.
+  - **Crash-safe persistence and verification:** Persist the idempotency record atomically with the state mutation where possible; when calling external downstream writers, pass a stable idempotency key downstream and reconcile uncertain outcomes instead of re-executing blindly. Verify one effect under simultaneous retries and on a retry after commit before response delivery.
+- **HTTP preconditions (`If-Match`) vs. application version conflicts:** Return **`412 Precondition Failed`** (RFC 9110 section 13.2.2, subject to the already-succeeded exception) when an HTTP `If-Match` or `If-Unmodified-Since` precondition fails, leaving the resource unchanged. Use **`409 Conflict`** for application-level revision/version or business-state conflicts. In both cases, return the current `etag`/`version` and conflicting diff so the agent merges cleanly instead of overwriting blindly.
 
 ## 7. Stateless Caller Isolation and Transactional State
 

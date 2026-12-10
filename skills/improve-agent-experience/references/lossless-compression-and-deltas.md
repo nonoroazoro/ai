@@ -6,18 +6,18 @@ Compressing payloads improves Agent Experience (AX) only when noise is removed a
 
 | Category | Safe to Strip (Noise) | Never Strip (Mandatory Signal) |
 | --- | --- | --- |
-| Presentation | ANSI color escapes, box drawing, decorative prose, empty wrapper containers (`<= 1` child and no ID), zero-width chars | Lightweight status symbols (`✓`, `✗`, `⚠`, `→`), structural hierarchy needed to separate siblings |
-| Text & records | Duplicate child text identical to parent label, null/default ORM boilerplate in default views, unrequested audit timestamps | Visible text, status text, form/record values, state flags (`disabled`, `checked`, `status`), direct ancestors of kept items |
+| Presentation (renderer-owned decoration only) | ANSI color escapes, box drawing, decorative prose, empty wrapper containers (`<= 1` child and no ID) | Lightweight status symbols (`✓`, `✗`, `⚠`, `→`), structural hierarchy needed to separate siblings |
+| Text & records | Duplicate child text identical to parent label, null/default ORM boilerplate in default views, unrequested audit timestamps | Visible text, status text, form/record values, state flags (`disabled`, `checked`, `status`), direct ancestors of kept items, meaningful Unicode (`ZWJ`/`ZWNJ` in names/emoji; escape hostile bidi/control chars instead of deleting) |
 | Identifiers & links | Unrequested nested relations, raw internal paths, unrequested debug metadata | Callable short handles (`@eN`, `r1`), unique or disambiguated names, resource IDs, origin/tenant on cross-boundary data |
-| Collections and diffs | Empty branches, unchanged lines in `--delta`, identical payloads in conditional reads, unchanged context outside diff radius | Completeness metadata (`total`, `matched`, `next_cursor`, `truncated: true`), `removed_ids` lists, real state attributes |
-| Diagnostics & trust | Irrelevant internal stack frames (unless debug mode), raw secret values (redact instead) | Machine `code`, `retryable` flag, exact blocker identity, recovery command, CSPRNG content boundaries |
+| Collections and diffs | Empty branches, unchanged lines in `--delta`, identical payloads in conditional reads, unchanged context outside diff radius | Explicit completeness and continuation metadata (Section 6), `removed_ids` lists, real state attributes |
+| Diagnostics & trust | Irrelevant internal stack frames (unless debug mode), raw secret values (redact instead) | Machine `code`, `retryable` flag, exact blocker identity, recovery command, trust boundaries (when untrusted content is present) |
 
 ## 2. Compact Defaults with Structured Escape Hatches
 
 - **CLI:** Default to raw indented semantic text (30% to 60% fewer tokens for LLMs than repeated JSON keys and quotes) with `--json` as the scripting escape hatch. Disable ANSI color by default (`NO_COLOR` > explicit opt-in env > off), separate `stdout` (data) from `stderr` (notices, warnings, errors), keep acks terse (`✓ Done`), and print an empty line for absent optional values.
 - **HTTP / RPC API and Service:** Return slim default projections (omitting `null` fields, default flags, and verbose relations) and expose `?view=full` as an explicit escape hatch. Keep response bodies focused on domain payloads and place rate-limit or trace metadata in headers.
 - **MCP / SDK:** Return concise semantic text or slim typed summary structs by default with an optional `full` flag.
-- **Stable structured envelope:** Whenever returning JSON, use one consistent top-level shape across success, empty results, and errors: `{ success, data, error, code?, warning? }`.
+- **Consistent JSON contract per surface:** Standardize on one predictable JSON response and error shape across a surface (for example a uniform envelope `{ success, data, error, code?, warning? }` for CLI `--json`/RPC, or direct domain payloads paired with HTTP status codes and structured error objects such as RFC 9457 Problem Details for REST APIs); never mix incompatible top-level shapes across endpoints.
 
 ## 3. Short Opaque Handles (`@eN`, `r1`, `t2`)
 
@@ -33,7 +33,7 @@ Give callers orthogonal levers to pull exact slices without losing orientation:
   - **Task-focused / actionable views (`-i` / `?interactive=true` / `?summary=true`):** Retain actionable items and named content while passing structural children through transparently.
   - **Linear `O(N)` branch pruning (`-c` / `?compact=true`):** Walk trees with a monotonic-indent stack to drop empty structural branches while keeping handles, values, visible/status text, and their direct ancestors.
   - **Depth, region, and blocking-context auto-focus:** Enforce depth caps (`-d`), scope to a target region (`-s`) while still tracking handles globally so outside items are not falsely marked removed, and when a blocking modal, lock, or active gate makes background items unactionable, narrow default output to the active blocking context and note what is masked.
-- **API / Service collection pagination:** Use opaque cursors (`next_cursor`, `has_more`, `total`) rather than offset pagination, which drifts and duplicates or skips rows under concurrent writes.
+- **API / Service collection pagination:** Use opaque cursors (`next_cursor`, `has_more`, plus optional `total` per Section 6) rather than offset pagination, which drifts and duplicates or skips rows under concurrent writes.
 
 ## 5. Demand-Only Disambiguation Hints
 
@@ -51,25 +51,28 @@ Filter, project, and cap inside the CLI or service before serializing tokens to 
 
 - **Projection flags/params:** Support `--where field=value` (dot-path, case-insensitive match), `--fields a,b.c` / `?fields=a,b.c` sparse fieldsets, and `--limit N`.
 - **Primary-collection detection:** When API payloads wrap lists inside envelopes (for example GraphQL `{ data: { orders: [...] }, extensions: ... }`), locate the primary object array deterministically.
-- **Mandatory completeness metadata:** Always return `{ total, matched, items }` (or `showing N of M`). Never silently cap a list without reporting `total` and `matched`. Warn on unknown `--fields` keys so typos do not yield misleading empty objects.
+- **Explicit completeness and continuation semantics:** Always report partialness (`has_more` / `truncated: true`, `showing`) and a usable continuation cursor or pull-more flag (`next_cursor`). Include exact `total` and `matched` when cheaply available or required by the task; do not force full-table scans on cursor-paginated backends or live streams (omit `total` or mark it unknown while preserving `has_more` and `next_cursor`). Reject unknown `--fields` keys on typed schemas (or emit an explicit warning on dynamic payloads) so typos never silently yield misleading empty objects.
 
 ```text
-Bad (destructive truncation):
+Bad (silent truncation without continuation or partialness signal):
   { "items": [{ "id": "ord_1" }, { "id": "ord_2" }] }
 
-Good (lossless slice + completeness metadata + pull-more cue):
-  { "total": 148, "matched": 12, "showing": 2, "next_cursor": "cur_8f2a", "items": [{ "id": "ord_1" }, { "id": "ord_2" }] }
+Good (cursor page with unknown total + continuation cue):
+  { "has_more": true, "showing": 2, "next_cursor": "cur_8f2a", "items": [{ "id": "ord_1" }, { "id": "ord_2" }] }
+
+Good (when exact counts are cheaply available or required):
+  { "total": 148, "matched": 12, "has_more": true, "showing": 2, "next_cursor": "cur_8f2a", "items": [{ "id": "ord_1" }, { "id": "ord_2" }] }
 ```
 
 ## 7. Revisioned Delta Protocols (`--delta`)
 
 - **Three response modes:** (1) `unchanged (revision N)` (~99% token savings), (2) `delta` (structured handle adds/removes/replaces + exact line splice + readable Myers `@@ line N` hunks), and (3) `full` fallback on first read, explicit `--full`, resource/URL change, or option/scope change.
-- **70% byte threshold:** Compare serialized delta candidates (`delta + hunks`, then `splice-only delta`) against full size (`delta_bytes * 10 < full_bytes * 7`). Send `full` whenever a patch reaches 70% of full size.
-- **Bounded diff compute:** Guard diffing with byte, line, and wall-time caps (for example `512 KiB`, `20,000 lines`, `50 ms`) and bound per-session revision caches (LRU 32 sessions).
+- **Thresholded full fallback:** Compare serialized delta candidates (`delta + hunks`, then `splice-only delta`) against full size (for example ~70%, `delta_bytes * 10 < full_bytes * 7`). Send `full` whenever a patch reaches the threshold.
+- **Bounded diff compute:** Guard diffing with byte, line, and wall-time caps (for example `512 KiB`, `20,000 lines`, `50 ms`) and bound per-session revision caches (for example LRU 32 sessions).
 
 ## 8. Action-Coupled Observation (`--observe`)
 
-- **Mutate-only attachment:** Attach `data.observation` (continuing the session's delta baseline, or defaulting to compact interactive delta) only on mutating operations, skipping pure reads and failed primary commands.
+- **Mutate-only attachment:** Attach an observation object (for example `data.observation` in an envelope or a top-level `observation` field, continuing the session's delta baseline or compact interactive delta) only on mutating operations, skipping pure reads and failed primary commands.
 - **Short timeout + atomic rollback:** Run observation inside a short timeout (for example `5 s`) after checkpointing handle tables and delta baselines. On timeout or error, roll back all observation state changes and still return the primary mutation result with `observation: { error: ... }`.
 - **Explicit skip codes:** If observation cannot safely execute (blocking prompt, confirmation gate, unsupported backend), emit `skipped: "<reason>"` rather than blocking or guessing.
 
@@ -81,5 +84,5 @@ Good (lossless slice + completeness metadata + pull-more cue):
 
 ## 10. Lossless-Aware Output Budgets (`--max-output`)
 
-- **UTF-8 safe truncation + self-guidance:** Enforce `--max-output <chars>` (fast byte-length check before walking char indices) and append `[truncated: showing <limit> of <total_chars> chars. Use --max-output to adjust]`.
+- **Budget-safe truncation + self-guidance:** In text mode, enforce `--max-output <chars>` (fast byte-length check before walking char indices) and append `[truncated: showing <limit> of <total_chars> chars. Use --max-output to adjust]`. In JSON mode, truncate at item or field boundaries and return valid JSON with `truncated: true` plus continuation/budget metadata; never slice raw JSON mid-payload.
 - **Preserve critical boundaries and callable IDs:** Keep closing trust-boundary markers outside the truncated slice. Cap auxiliary metadata fields independently (for example `origin <= 256 chars`, unrequested URLs `<= 96 chars`), while **never truncating callable IDs, tool names, or recovery commands**.

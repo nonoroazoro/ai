@@ -6,8 +6,10 @@ Token savings collapse when fragile quoting, ambiguous targets, opaque errors, o
 
 - **Verify preconditions before mutating:** Validate existence, enabled/ready state, lock/ownership status, and revision match before applying writes.
 - **Name the exact blocker:** When blocked by a lock, conflict, gate, or covering layer, report the exact blocker and next step (for example `locked by session worker-2`, or `version conflict: expected v4, current v5`) rather than failing with a generic timeout.
-- **Refuse ambiguous fallback matches:** When recovering a handle semantically after state drift, proceed **only** if the original handle was unique AND the current lookup matches **exactly one** live target. Zero or `>= 2` matches must fail closed and require a fresh read.
-- **Clean interrupt handling and natural-key lookup:** Race blocking waits against asynchronous interrupts (cancellations, prompts, connection drops) so callers never hang until timeout, releasing held locks/state cleanly. Support single-step natural-key lookups when unique, failing closed on duplicates.
+- **Require identity continuity on writes:** Never retarget a mutation via semantic label matching alone after state drift (a deleted and recreated object with the same name can still match uniquely before and after drift). Require persistent identity evidence (an immutable resource ID or non-recycled handle) plus, when concurrent modification is possible, a revision precondition (`If-Match` / version); otherwise fail closed and require a fresh read.
+- **Refuse ambiguous fallback matches (read-only and non-destructive UI heuristics):** Only for read-only recovery or explicitly marked non-destructive/idempotent UI actions, proceed if the original target was unique AND the current lookup matches **exactly one** live target (reporting that recovery occurred). Destructive UI actions (such as delete/submit/confirm clicks) must fail closed on stale handles unless guarded by stable context identity (parent record ID, container/dialog identity, or revision). Zero or `>= 2` matches must always fail closed.
+- **Clean interrupt handling:** Race blocking waits against asynchronous interrupts (cancellations, prompts, connection drops) so callers never hang until timeout, releasing held locks and state cleanly.
+- **Natural-key lookups:** Support single-step natural-key lookups for reads (failing closed on duplicates); single-step natural-key writes still require identity or revision preconditions whenever delete-and-recreate or concurrent writes are possible.
 - **UI / Browser Automation Note:** Verify target visibility, non-zero bounds, and isolated-context hit-testing before clicking, and name any covering overlay explicitly (for example `covered by <div#cookie-banner>; dismiss first`).
 
 ## 2. Recovery-Oriented Diagnostics, Rate Limits, and Self-Diagnostics
@@ -36,23 +38,23 @@ Good (machine-readable retryability + exact recovery):
   - Enforce one consistent field casing convention across every endpoint, tool schema, and error payload.
   - Document canonical scalar formats (`ISO-8601`, explicit time/byte units like `timeout_ms`), define `null` vs. omitted-field patch semantics unambiguously, and accept artifact paths/handles instead of multi-megabyte inline base64 strings.
 
-## 4. Prompt-Injection Containment (`--content-boundaries`)
+## 4. Configuration Trust Boundaries, Action Policies, and Secrets (Primary Enforcement)
 
-Any tool, API, or service returning external web pages, user records, logs, or third-party outputs is an indirect prompt-injection vector.
+- **Untrusted workspace config allowlist:** Enforce precedence (`user config < auto-discovered repo config < env < runtime flags`, with explicit `--config` replacing discovery). Restrict auto-discovered repo files (`./tool.json`) to an explicit allowlist of harmless presentation/budget keys (for example `json`, `maxOutput`, `idleTimeout`), ignoring execution, plugin, endpoint, and security overrides with a warning.
+- **Fail closed on security configuration:** Parse config files strictly (so escaped keys such as `\uXXXX` are decoded by the parser rather than bypassed by raw-text scanning) before enforcing security keys (`allowedHosts`, `actionPolicy`, `confirmActions`). If security settings are unreadable, malformed, or declare an empty allowlist, refuse execution rather than silently falling back (exempting only non-runtime maintenance commands like `help`, `version`, `doctor`, and `close`).
+- **Hardened local constraints (CLI / local runtime):** Store active session security rules in owner-only (`0o600`) non-symlink files verified with no-follow symlink checks and owner UID matching, clearing them only on explicit clean close.
+- **Test-enforced action policy coverage (CLI and services):** Categorize every dispatched action (`read`, `write`, `exec`, `network`, `admin`) and enforce via unit tests that no new operation ships uncategorized. Evaluate composite commands across all sub-operations (`deny` always overrides `confirm` and `allow`).
+- **Dual confirmation gates:** Support orchestrator async approval tokens (`confirm <id>` / `deny <id>` with short TTL) alongside interactive TTY prompts (`[y/N]`) that **auto-deny on non-TTY stdin**.
+- **Zero secret leakage:** Never echo raw auth flags, cookies, or headers in validation errors; redact sensitive headers (`authorization`, `proxy-authorization`, `cookie`, `set-cookie`) in inspection logs; drop inherited auth headers when switching endpoints; store credentials encrypted (for example `AES-256-GCM`, `0o600`) outside LLM context.
 
-- **Per-process CSPRNG 128-bit nonce fences:** Generate an unpredictable 32-hex nonce via the OS CSPRNG once per process (`--- AGENT_CONTENT nonce=<32-hex> origin=<origin> ---` ... `--- END_... ---`) and expose `_boundary: { nonce, origin }` in JSON mode. Never derive fences from PIDs or timestamps.
+## 5. Prompt-Injection Containment (`--content-boundaries`, Defense-in-Depth)
+
+Any tool, API, or service returning external web pages, user records, logs, or third-party outputs is an indirect prompt-injection vector. Content fences prevent delimiter spoofing, not semantic prompt injection: instructions inside a valid fence can still influence a model, so always pair fences with dispatch-layer action policies, least-privilege scopes, and confirmation gates rather than treating fences as a standalone boundary.
+
+- **Per-process CSPRNG nonce fences:** Generate an unpredictable nonce via the OS CSPRNG once per process (for example 128-bit / 32-hex `--- AGENT_CONTENT nonce=<32-hex> origin=<origin> ---` ... `--- END_... ---`, with `_boundary: { nonce, origin }` in JSON mode). Never derive fences from PIDs or timestamps.
 - **Wrap diagnostics too:** Apply content fences to error messages, warnings, and record echoes that may interpolate untrusted strings.
 - **Neutralize spoofing and hostile characters:**
   - Prefix any untrusted line matching the live nonce marker (`[untrusted] `) so untrusted text cannot close its own fence early.
   - Sanitize `origin` to strict ASCII `scheme://host[:port]` (stripping userinfo, paths, queries, and control chars).
   - Escape control characters, ANSI sequences, line separators (`U+2028`, `U+2029`), and Unicode bidirectional overrides (`U+061C`, `U+200E..200F`, `U+202A..202E`, `U+2066..2069`) as `\u{xxxx}`.
   - POSIX single-quote any untrusted values interpolated into suggested CLI commands.
-
-## 5. Configuration Trust Boundaries, Action Policies, and Secrets
-
-- **Untrusted workspace config allowlist:** Enforce precedence (`user config < auto-discovered repo config < env < runtime flags`, with explicit `--config` replacing discovery). Restrict auto-discovered repo files (`./tool.json`) to an explicit allowlist of harmless presentation/budget keys (for example `json`, `maxOutput`, `idleTimeout`), ignoring execution, plugin, endpoint, and security overrides with a warning.
-- **Fail closed on security configuration:** Decode `\uXXXX` escapes before scanning configs for security keys (`allowedHosts`, `actionPolicy`, `confirmActions`). If security settings are unreadable, malformed, or declare an empty allowlist, refuse execution rather than silently falling back (exempting only non-runtime maintenance commands like `help`, `version`, `doctor`, and `close`).
-- **Hardened local constraints (CLI / local runtime):** Store active session security rules in owner-only `0o600` non-symlink files verified with no-follow symlink checks and owner UID matching, clearing them only on explicit clean close.
-- **Test-enforced action policy coverage (CLI and services):** Categorize every dispatched action (`read`, `write`, `exec`, `network`, `admin`) and enforce via unit tests that no new operation ships uncategorized. Evaluate composite commands across all sub-operations (`deny` always overrides `confirm` and `allow`).
-- **Dual confirmation gates:** Support orchestrator async approval tokens (`confirm <id>` / `deny <id>` with short TTL) alongside interactive TTY prompts (`[y/N]`) that **auto-deny on non-TTY stdin**.
-- **Zero secret leakage:** Never echo raw auth flags, cookies, or headers in validation errors; redact sensitive headers (`authorization`, `proxy-authorization`, `cookie`, `set-cookie`) in inspection logs; drop inherited auth headers when switching endpoints; store credentials encrypted (`AES-256-GCM`, `0o600`) outside LLM context.
