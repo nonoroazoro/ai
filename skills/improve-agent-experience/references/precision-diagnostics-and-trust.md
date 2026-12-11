@@ -37,6 +37,7 @@ Good (machine-readable retryability + exact recovery):
 - **HTTP / RPC / MCP Input Ergonomics:**
   - Enforce one consistent field casing convention across every endpoint, tool schema, and error payload.
   - Document canonical scalar formats (`ISO-8601`, explicit time/byte units like `timeout_ms`), define `null` vs. omitted-field patch semantics unambiguously, and accept artifact paths/handles instead of multi-megabyte inline base64 strings.
+- **Lightweight command and API orthogonality (do not over-refactor):** Check for concrete agent friction from overlapping near-duplicate ops with drifting behavior (such as `search`/`find`/`query`), inconsistent cross-cutting modifiers across sibling ops (such as `--limit` vs. `--page-size`, or modifier-baked names like `list-active-users-json`), or hidden coupling where display/read flags alter filtering or mutate state. Never enforce strict theoretical orthogonality at the expense of the user's domain design or backward compatibility: preserve intentional domain distinctions, high-frequency shortcuts, and intent-level workflows, preferring additive aliases, clearer boundaries, or fixing hidden side effects over renaming or collapsing established public interfaces.
 
 ## 4. Configuration Trust Boundaries, Action Policies, and Secrets (Primary Enforcement)
 

@@ -45,13 +45,13 @@ Choose optimization layers by **risk and bottleneck profile**, not operation cou
 
 | Pillar | Audit Lens | Preservation Guard |
 | --- | --- | --- |
-| 1. Compression & Projection | Compact defaults, monotonic short handles, server filtering/projection, cursor pagination, auto-focus | Keep status text, ancestors, and meaningful Unicode; disambiguate collisions on demand; emit explicit completeness |
+| 1. Compression & Projection | Compact defaults, monotonic short handles, server filtering/projection, cursor pagination, auto-focus | Keep status text, ancestors, and meaningful Unicode; separate clean display labels from machine handles; disambiguate collisions on demand; emit explicit completeness |
 | 2. Output Budgets & Signal | ANSI off by default, stdout/stderr separation, terse acks, UTF-8/JSON-safe output caps | Mark absent values (`null`/empty line); emit `showing` / `has_more` + pull-more hint; keep trust boundaries intact |
 | 3. Deltas & Observation | Revisioned deltas (`unchanged` + thresholded patch), post-mutation observation, conditional reads, clean diffs | Validate caller `base_revision` (`full` fallback on miss); exact diffs for decision-bearing data (percentage thresholds only for approximate visual/multimodal observations); atomic rollback on observe error; non-drifting baselines |
-| 4. Internal Flow & Execution | Zero-heavy-runtime fast paths, fail-fast batching + trailing observe, async jobs, fallback ladders, persistent daemons | `not-sent` vs. `outcome-unknown` retry split, scoped idempotency (concurrent/crash safe) + `If-Match` (`412`), per-step partial-completion status + safe batch resume, write-once ledger, pass paths |
-| 5. Discovery & Schemas | 3-layer docs, domain profiles + pagination, scoped declared schemas + concise shared contract, schema hygiene | Keep typed schemas (never one raw `argv` tool); declare every callable arg; test routing coverage; Levenshtein arg hints |
+| 4. Internal Flow & Execution | Zero-heavy-runtime fast paths, complete single-intent lookups (no cross-tool fallback workarounds), fail-fast batching + trailing observe, async jobs, fallback ladders, persistent daemons | `not-sent` vs. `outcome-unknown` retry split, scoped idempotency (concurrent/crash safe) + `If-Match` (`412`), per-step partial-completion status + safe batch resume, write-once ledger, pass paths |
+| 5. Discovery & Schemas | 3-layer docs, domain profiles + pagination, scoped declared schemas + concise shared contract, schema hygiene | Keep typed schemas (never one raw `argv` tool); keep root stubs readable; fix tool gaps in code instead of doc workarounds; declare every callable arg; test routing coverage; Levenshtein arg hints |
 | 6. Fail-Closed Precision | Precondition checks, exact blocker names, machine `code`/`retryable`/retry hints, read-only self-diagnostics | Bind writes (including idempotent mutations and UI confirmations) to target identity and current content/revision; semantic fallback read-only; never recycle handles; truncate-proof quota errors |
-| 7. Ergonomics & Isolation | Consistent naming, escaping-free inputs, explicit session/tenant scoping, canonical operation registry | Never rely on ambient shell state; pin resources (fail closed); guard autosave with restore checks |
+| 7. Ergonomics & Isolation | Consistent naming, escaping-free inputs, lightweight op/modifier orthogonality, explicit session/tenant scoping, canonical operation registry | Never rely on ambient shell state; flag only concrete overlap/coupling friction without forcing breaking redesigns; pin resources (fail closed); guard autosave with restore checks |
 | 8. Trust & Verification | Dispatch action policies, CSPRNG fences (untrusted data, defense-in-depth), repo config allowlist, fail-closed security config, benchmarks | Neutralize spoofed fences and bidi/control chars; zero secret echo; pair size indicators with real-state/usage evals |
 
 ## Operating Modes
@@ -61,7 +61,7 @@ Choose optimization layers by **risk and bottleneck profile**, not operation cou
 Do not edit files unless explicitly asked.
 
 1. **Scope, risk profile, and tier.** Identify entrypoints, write/concurrency/trust risk, and classify the proportionality tier (safety controls follow risk, not op count).
-2. **Trace 3 to 5 representative workflows end-to-end.** Follow Discovery → Read → Mutate → Verify → Recover across all three hops, checking call cost, error recovery, and real final state.
+2. **Trace 3 to 5 representative workflows end-to-end.** Exercise Discovery → Read/Lookup → Mutate → Verify/Synthesize → Recover on realistic inputs, checking multi-hop workarounds, call cost, error recovery, real final state, and whether display fields or end-user output leak raw handles or internal field names.
 3. **Score three axes across common and rare paths.** Estimate upfront + per-turn tokens, model turns vs. tool calls separately, and wrong-write / information-loss risks.
 4. **Audit against the 6 Invariants and 8 Pillars.** Load only matching `references/*.md` file(s).
 5. **Emit the Review Report**, recording the violated invariant/pillar independently from severity (`P0`: silent wrong/duplicate writes, security bypasses, or unrecoverable loss; `P1`: recurring accuracy/recovery failures or major workload cost leaks; `P2`: recoverable omissions or minor cost leaks).
@@ -71,7 +71,7 @@ Do not edit files unless explicitly asked.
 1. **Set objective and baselines.** Declare the primary objective and guardrails, then record target workflows (common and rare), baseline tokens/turns/calls, and accuracy criteria.
 2. **Fix P0/P1 safety and invariant violations first** (wrong-target/duplicate writes, security bypasses, silent truncation, ambiguous IDs, opaque errors) before compressing.
 3. **Apply the 8 Pillars proportionally** across parsing, internal processing, output formatting, and discovery.
-4. **Add guards and verify dual metrics.** Ship CI size/routing/parity checks and real-state behavioral evals verifying the declared primary objective within guardrails and no regression on the tested suite (following `references/progressive-discovery-and-schemas.md`).
+4. **Add guards and verify dual metrics.** Ship coarse payload-size, routing, schema/parity, and real-state behavioral checks verifying the declared primary objective within guardrails and no regression on the tested suite (avoid tight token caps or literal copy assertions on human-authored docs; see `references/progressive-discovery-and-schemas.md`).
 5. **Emit the Improvement Report** using the table format below.
 
 ## Load References On Demand
