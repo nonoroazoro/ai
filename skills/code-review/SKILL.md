@@ -21,6 +21,7 @@ description: Review code changes or repositories for correctness, security, arch
    - Verify both test coverage and test surface: check that tests cover the reviewed behavior, edge cases, and repeated mistakes visible in history, and that assertions target observable outcomes through the module's public interface rather than private state or internal wiring.
    - Run required and relevant project checks and investigate failures affecting the review.
    - For checks that decide whether a change is safe, use a negative control where practical. In an isolated fixture, introduce one known fault and verify the check rejects it for the intended reason. Pair it with a passing case. Avoid modifying live data or the reviewed checkout. Record what was actually tested and any remaining blind spot.
+   - Trace the claim through the public result. If both sides share code or rely on a digest, test whether the check detects an incorrect public result with unchanged underlying evidence. For cleanup, verify the resource itself when possible. A missing registry entry alone cannot prove termination.
 
 4. **Check architecture, module depth, and simplicity** (`Architecture & Depth`).
    - **Gate and mandatory load**: When this track is active, skip `references/architecture.md` only for isolated mechanical changes with no structural, dependency, or test-surface impact (such as pure copy/docs, formatting, version bumps, or literal constant tweaks), recording `Architecture & Depth: Not applicable`. For all other active reviews, read [references/architecture.md](references/architecture.md) in this session before evaluating architecture.
@@ -47,7 +48,7 @@ description: Review code changes or repositories for correctness, security, arch
    - Report all actionable, evidence-backed issues within scope regardless of severity or correction size. Architecture, module-depth, motion-craft, maintenance, and dead-code issues qualify even when behavior is correct and tests pass.
    - Exclude stylistic preferences and speculation; include tool-detected failures only when material to the review.
    - Line count is not a quality metric. Do not flag necessary validation, error handling, security, accessibility, interface-level tests, deep modules that pass the deletion test, or justified multi-adapter seams as bloat. Dependencies are justified when they materially improve correctness, security, interoperability, or maintenance.
-   - Merge findings sharing a root cause and correction, including shallow-module clusters and related `DEBT:` issues.
+   - Merge findings only when they share both the root cause and the fix. Give separate rows to issues that can be fixed, verified or closed independently. Apply this rule to shallow-module clusters and related `DEBT:` issues too.
 
 9. **Report findings, verdict, and coverage directly in the reply as Markdown tables.**
    - Use one sequence of unique integers for the entire reply. Start the first table row at 1 in the `#` column and increment by 1 for every data row across all tables. Keep headings unnumbered. Treat a follow-up such as “change 12” as referring to row 12 of the latest report.

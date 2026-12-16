@@ -54,6 +54,15 @@ Choose optimization layers by **risk and bottleneck profile**, not operation cou
 | 7. Ergonomics & Isolation | Consistent naming, escaping-free inputs, lightweight op/modifier orthogonality, explicit session/tenant scoping, canonical operation registry | Never rely on ambient shell state; flag only concrete overlap/coupling friction without forcing breaking redesigns; pin resources (fail closed); guard autosave with restore checks |
 | 8. Trust & Verification | Dispatch action policies, CSPRNG fences (untrusted data, defense-in-depth), repo config allowlist, fail-closed security config, benchmarks | Neutralize spoofed fences and bidi/control chars; zero secret echo; pair size indicators with real-state/usage evals |
 
+## Finding Severity
+
+Assess each finding by impact, exposure and recoverability. Apply the first matching level below. Compare total task cost, including retries and follow-up calls, with the workflow's baseline and guardrails. Exclude justified on-demand reads for rare details under invariant 4.
+
+- **P0 (Critical)** applies to silent wrong or duplicate writes, security bypasses or unrecoverable loss, even on rare paths. For example, retrying a timed-out request silently creates a second order.
+- **P1 (High)** applies to recurring accuracy or recovery failures, defects that block valid tasks, or major avoidable costs across the workload. For example, after a timeout the caller consistently cannot determine whether the order exists.
+- **P2 (Medium)** applies when the caller can reliably get the correct result but a defect violates an invariant, forces extra work or adds material overhead. For example, a receipt omits the status needed on the common path, forcing a separate lookup.
+- **P3 (Low)** covers minor inefficiencies that leave invariants, accuracy, recovery and required steps intact. For example, a receipt repeats the same help text twice. Cite the concrete benefit and omit stylistic preferences or speculative savings.
+
 ## Operating Modes
 
 ### Review Mode (Read-Only Audit)
@@ -64,8 +73,8 @@ Do not edit files unless explicitly asked.
 2. **Trace representative workflows end-to-end. One affected path can suffice for a narrow change. Cover distinct risks and recovery paths, typically 3 to 5 workflows for a broader audit.** Exercise Discovery → Read/Lookup → Mutate → Verify/Synthesize → Recover on realistic inputs, checking multi-hop workarounds, call cost, error recovery, real final state, and whether display fields or end-user output leak raw handles or internal field names.
 3. **Score three axes across common and rare paths.** Estimate upfront + per-turn tokens, model turns vs. tool calls separately, and wrong-write / information-loss risks.
 4. **Audit against the 6 Invariants and 8 Pillars.** Load only matching `references/*.md` file(s).
-5. **Test a negative control** for a decision-bearing check where practical. Use an isolated invalid case such as a stale revision or a missing candidate and verify rejection for the expected reason. Confirm a valid control still succeeds. Never corrupt shared state to test a guard.
-6. **Emit the Review Report**, recording the violated invariant/pillar independently from severity (`P0`: silent wrong/duplicate writes, security bypasses, or unrecoverable loss; `P1`: recurring accuracy/recovery failures or major workload cost leaks; `P2`: recoverable omissions or minor cost leaks).
+5. **Test a negative control** for a decision-bearing check where practical. Use an isolated invalid case such as a stale revision or a missing candidate and verify rejection for the expected reason. Confirm a valid control still succeeds. Never corrupt shared state to test a guard. For projected or derived results, compare what the caller sees with independent evidence. Try changing a consequential field while leaving the underlying data intact. Check whether the documented recovery path actually exposes the discrepancy.
+6. **Emit the Review Report.** Order findings by severity from P0 to P3. Record the affected pillar and any violated invariant separately from severity.
 
 ### Improve / Design Mode
 
@@ -93,7 +102,7 @@ Load **only** the reference file(s) matching the target subsystem. Never load al
 - **Format:** Present findings and conclusions directly in the reply as Markdown tables.
 - **Language:** Write headings, column titles, status labels, and prose in the conversation language per active rules (keep technical terms, flags, and paths in English); templates define structure only.
 - **Numbering:** Use one sequence of unique integers for the entire reply. Start the first table row at 1 in the `#` column and increment by 1 for every data row across all tables. Keep headings unnumbered. Treat a follow-up such as “change 12” as referring to row 12 of the latest report.
-- **Tables:** Give each independent finding or change its own row. Keep `Before`/`Current` and `After`/`Target` in separate columns. Mark measured and estimated values and fill every guard and evidence cell.
+- **Tables:** Give each independent finding or change its own row. Keep `Before`/`Current` and `After`/`Target` in separate columns. Mark measured and estimated values and fill every guard and evidence cell. Template rows are examples. Expand the full scorecard to all eight pillars and renumber rows after expansion. Distinguish observed results from proposed checks.
 
 ### Incremental Review Report
 
@@ -101,7 +110,7 @@ For repeated reviews of a bounded step with a known baseline, use this table in 
 
 Report new, changed and unresolved findings. Give each newly resolved finding its own row with verification evidence, even when all findings are resolved. Use a single summary row with the scope, verdict and checks only when there are no individual findings or changes to report. Mark estimates, unavailable measurements and skipped checks explicitly.
 
-| # | Priority and location | Invariant / pillar | Previous | Current | Evidence, risk and next action |
+| # | Severity and location | Invariant / pillar | Previous | Current | Evidence, risk and next action |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Severity and `file:line` or scope for a summary | Affected checks | Baseline | Observed change or verdict | Verified behavior, negative control or gap |
 
@@ -120,16 +129,16 @@ Surfaces, tier & risk: <CLI / HTTP API / MCP / SDK / Pipeline> (<Small / Medium 
 | --- | --- | --- | --- |
 | 2 | Compression & Projection | Pass / Partial / Gap / N/A | ... |
 
-#### Prioritized Findings (Ranked by Impact, Exposure, and Recoverability)
-| # | Priority | Location | Invariant / Pillar | Current Cost or Failure Risk | Concrete Fix + Preservation Guard |
+#### Findings by Severity
+| # | Severity | Location | Invariant / Pillar | Evidence and Impact | Concrete Fix + Preservation Guard |
 | --- | --- | --- | --- | --- | --- |
-| 3 | P0 / P1 / P2 | `file:line` | <Invariant # / Pillar #> | <cost or risk> | <fix + guard> |
+| 3 | P0 / P1 / P2 / P3 | `file:line` | <pillar and any violated invariant> | <observed behavior and cost or risk> | <fix + guard> |
 
-#### Dual Verification Plan
-| # | Axis | Command / Eval | Pass Criteria |
-| --- | --- | --- | --- |
-| 4 | Footprint, turns & calls | <command> | <threshold (turns/calls/size)> |
-| 5 | Accuracy & completeness | <eval/test> | <no regression on tested suite> |
+#### Dual Verification
+| # | Axis | Command / Eval | Pass Criteria | Observed result or blocker |
+| --- | --- | --- | --- | --- |
+| 4 | Footprint, turns & calls | <command> | <threshold (turns/calls/size)> | <measurement, estimate or gap> |
+| 5 | Accuracy & completeness | <eval/test> | <required behavior> | <positive and negative controls or gap> |
 ```
 
 ### Improve / Design Mode Report
