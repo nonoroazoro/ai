@@ -55,7 +55,7 @@ Apply this four-outcome test before flagging an abstraction as shallow or propos
 
 ### 2. Seam Discipline
 
-- **One adapter = hypothetical seam; two adapters = real seam**: Flag ports, interfaces, or abstract wrappers backed by only one implementation unless a concrete second adapter (such as production + test) or a supported public extension point / framework contract justifies the seam.
+- **Use adapter count as a prompt to inspect the boundary.** Apply the deletion test even with a single implementation. Keep a boundary that isolates protocol details, ownership, failure handling or a framework contract. Flag indirection only when removing it simplifies the system without spreading those responsibilities. A second implementation alone does not establish depth.
 - **Keep internal seams private**: A deep module may use internal seams for its own structure, but do not widen its external interface solely to expose internal collaborators to tests.
 
 ## Dependency Categories and Deepening Strategy

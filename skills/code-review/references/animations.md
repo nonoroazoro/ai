@@ -134,11 +134,11 @@ Propose motion fixes in strict priority order (prefer earlier moves over later o
 8. **Polish** (`blur(2px)` crossfade bridge, bounded `30-80ms` stagger, velocity-based gesture dismissal).
 9. **Add accessibility and cohesion** (`prefers-reduced-motion`, hover/pointer media gating, personality alignment).
 
-When reporting UI motion findings, place snippet-level replacements in one concise summary table citing exact values from this reference, and keep prose findings focused on severity, impact, and grouped root causes without repeating the raw code diff:
+Continue the report’s row numbering in the UI motion table. This example follows two findings. Cite exact replacement values here and keep severity, impact, and grouped root causes in the main findings table.
 
-| Location | Before | After | Why |
-| --- | --- | --- | --- |
-| `src/Menu.css:14` | `transition: all 350ms ease-in` | `transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out)` | Explicit GPU properties, `<250ms` dropdown budget, responsive `ease-out` |
-| `src/Popover.css:28` | `transform: scale(0); transform-origin: center` | `transform: scale(0.95); opacity: 0; transform-origin: var(--transform-origin)` | Anchors popover to trigger and avoids materializing from zero |
+| # | Location | Before | After | Why |
+| --- | --- | --- | --- | --- |
+| 3 | `src/Menu.css:14` | `transition: all 350ms ease-in` | `transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out)` | Explicit GPU properties, `<250ms` dropdown budget, responsive `ease-out` |
+| 4 | `src/Popover.css:28` | `transform: scale(0); transform-origin: center` | `transform: scale(0.95); opacity: 0; transform-origin: var(--transform-origin)` | Anchors popover to trigger and avoids materializing from zero |
 
 When static inspection cannot confirm runtime feel (such as coordinated multi-property transitions or touch gestures), recommend verifying at 2-5x slow motion in the browser DevTools Animations panel or on a physical touch device.

@@ -61,10 +61,11 @@ Choose optimization layers by **risk and bottleneck profile**, not operation cou
 Do not edit files unless explicitly asked.
 
 1. **Scope, risk profile, and tier.** Identify entrypoints, write/concurrency/trust risk, and classify the proportionality tier (safety controls follow risk, not op count).
-2. **Trace 3 to 5 representative workflows end-to-end.** Exercise Discovery → Read/Lookup → Mutate → Verify/Synthesize → Recover on realistic inputs, checking multi-hop workarounds, call cost, error recovery, real final state, and whether display fields or end-user output leak raw handles or internal field names.
+2. **Trace representative workflows end-to-end. One affected path can suffice for a narrow change. Cover distinct risks and recovery paths, typically 3 to 5 workflows for a broader audit.** Exercise Discovery → Read/Lookup → Mutate → Verify/Synthesize → Recover on realistic inputs, checking multi-hop workarounds, call cost, error recovery, real final state, and whether display fields or end-user output leak raw handles or internal field names.
 3. **Score three axes across common and rare paths.** Estimate upfront + per-turn tokens, model turns vs. tool calls separately, and wrong-write / information-loss risks.
 4. **Audit against the 6 Invariants and 8 Pillars.** Load only matching `references/*.md` file(s).
-5. **Emit the Review Report**, recording the violated invariant/pillar independently from severity (`P0`: silent wrong/duplicate writes, security bypasses, or unrecoverable loss; `P1`: recurring accuracy/recovery failures or major workload cost leaks; `P2`: recoverable omissions or minor cost leaks).
+5. **Test a negative control** for a decision-bearing check where practical. Use an isolated invalid case such as a stale revision or a missing candidate and verify rejection for the expected reason. Confirm a valid control still succeeds. Never corrupt shared state to test a guard.
+6. **Emit the Review Report**, recording the violated invariant/pillar independently from severity (`P0`: silent wrong/duplicate writes, security bypasses, or unrecoverable loss; `P1`: recurring accuracy/recovery failures or major workload cost leaks; `P2`: recoverable omissions or minor cost leaks).
 
 ### Improve / Design Mode
 
@@ -72,7 +73,8 @@ Do not edit files unless explicitly asked.
 2. **Fix P0/P1 safety and invariant violations first** (wrong-target/duplicate writes, security bypasses, silent truncation, ambiguous IDs, opaque errors) before compressing.
 3. **Apply the 8 Pillars proportionally** across parsing, internal processing, output formatting, and discovery.
 4. **Add guards and verify dual metrics.** Ship coarse payload-size, routing, schema/parity, and real-state behavioral checks verifying the declared primary objective within guardrails and no regression on the tested suite (avoid tight token caps or literal copy assertions on human-authored docs; see `references/progressive-discovery-and-schemas.md`).
-5. **Emit the Improvement Report** using the table format below.
+5. **Verify negative controls** as in Review Mode for new or changed guards.
+6. **Emit the Improvement Report** using the table format below.
 
 ## Load References On Demand
 
@@ -88,34 +90,46 @@ Load **only** the reference file(s) matching the target subsystem. Never load al
 ## Output Formats
 
 **Strict Formatting Contract:**
+- **Format:** Present findings and conclusions directly in the reply as Markdown tables.
 - **Language:** Write headings, column titles, status labels, and prose in the conversation language per active rules (keep technical terms, flags, and paths in English); templates define structure only.
-- **Tables:** Keep the report sections below as tables (do not downgrade tables to bullets or prose) with `Before`/`Current` and `After`/`Target` separate; mark measured vs. estimated values and fill every guard/evidence cell.
+- **Numbering:** Use one sequence of unique integers for the entire reply. Start the first table row at 1 in the `#` column and increment by 1 for every data row across all tables. Keep headings unnumbered. Treat a follow-up such as “change 12” as referring to row 12 of the latest report.
+- **Tables:** Give each independent finding or change its own row. Keep `Before`/`Current` and `After`/`Target` in separate columns. Mark measured and estimated values and fill every guard and evidence cell.
+
+### Incremental Review Report
+
+For repeated reviews of a bounded step with a known baseline, use this table in place of the four full review tables. Keep the same internal invariant, pillar and verification checks. Escalate to the full report on request, when the risk profile changes or when the baseline is missing.
+
+Report new, changed and unresolved findings. Give each newly resolved finding its own row with verification evidence, even when all findings are resolved. Use a single summary row with the scope, verdict and checks only when there are no individual findings or changes to report. Mark estimates, unavailable measurements and skipped checks explicitly.
+
+| # | Priority and location | Invariant / pillar | Previous | Current | Evidence, risk and next action |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Severity and `file:line` or scope for a summary | Affected checks | Baseline | Observed change or verdict | Verified behavior, negative control or gap |
 
 ### Review Mode Report
 
 ```markdown
 Surfaces, tier & risk: <CLI / HTTP API / MCP / SDK / Pipeline> (<Small / Medium / Large>; <write/concurrency/trust risk>)
 
-#### 1. Workflow Baseline vs. Target
-| Workflow | Current (Tokens / Turns / Calls) | Target (Tokens / Turns / Calls) | Main Bottleneck |
-| --- | --- | --- | --- |
-| <workflow> | <Est./Measured> | <Est.> | <bottleneck> |
-
-#### 2. 8-Pillar Scorecard
-| Pillar | Status | Biggest Leak or Accuracy Risk |
-| --- | --- | --- |
-| 1. Compression & Projection | Pass / Partial / Gap / N/A | ... |
-
-#### 3. Prioritized Findings (Ranked by Impact, Exposure, and Recoverability)
-| Priority | Location | Invariant / Pillar | Current Cost or Failure Risk | Concrete Fix + Preservation Guard |
+#### Workflow Baseline vs. Target
+| # | Workflow | Current (Tokens / Turns / Calls) | Target (Tokens / Turns / Calls) | Main Bottleneck |
 | --- | --- | --- | --- | --- |
-| P0 / P1 / P2 | `file:line` | <Invariant # / Pillar #> | <cost or risk> | <fix + guard> |
+| 1 | <workflow> | <Est./Measured> | <Est.> | <bottleneck> |
 
-#### 4. Dual Verification Plan
-| Axis | Command / Eval | Pass Criteria |
-| --- | --- | --- |
-| Footprint, turns & calls | <command> | <threshold (turns/calls/size)> |
-| Accuracy & completeness | <eval/test> | <no regression on tested suite> |
+#### 8-Pillar Scorecard
+| # | Pillar | Status | Biggest Leak or Accuracy Risk |
+| --- | --- | --- | --- |
+| 2 | Compression & Projection | Pass / Partial / Gap / N/A | ... |
+
+#### Prioritized Findings (Ranked by Impact, Exposure, and Recoverability)
+| # | Priority | Location | Invariant / Pillar | Current Cost or Failure Risk | Concrete Fix + Preservation Guard |
+| --- | --- | --- | --- | --- | --- |
+| 3 | P0 / P1 / P2 | `file:line` | <Invariant # / Pillar #> | <cost or risk> | <fix + guard> |
+
+#### Dual Verification Plan
+| # | Axis | Command / Eval | Pass Criteria |
+| --- | --- | --- | --- |
+| 4 | Footprint, turns & calls | <command> | <threshold (turns/calls/size)> |
+| 5 | Accuracy & completeness | <eval/test> | <no regression on tested suite> |
 ```
 
 ### Improve / Design Mode Report
@@ -123,21 +137,21 @@ Surfaces, tier & risk: <CLI / HTTP API / MCP / SDK / Pipeline> (<Small / Medium 
 ```markdown
 Surfaces, tier & risk: <CLI / HTTP API / MCP / SDK / Pipeline> (<Small / Medium / Large>; <write/concurrency/trust risk>)
 
-#### 1. Before vs. After Impact
-| Change (`file:line`) | Pillar | Before (Tokens / Turns / Calls) | After (Tokens / Turns / Calls) | Preservation Guard |
+#### Before vs. After Impact
+| # | Change (`file:line`) | Pillar | Before (Tokens / Turns / Calls) | After (Tokens / Turns / Calls) | Preservation Guard |
+| --- | --- | --- | --- | --- | --- |
+| 1 | <change> | <#> | <Measured/Est.> | <Measured/Est.> | <signal/recovery kept> |
+
+#### Verification Matrix
+| # | Axis | Command / Eval | Result | Evidence |
 | --- | --- | --- | --- | --- |
-| <change> | <#> | <Measured/Est.> | <Measured/Est.> | <signal/recovery kept> |
+| 2 | Footprint, turns & calls | <command> | Pass / Fail | <Measured delta> |
+| 3 | Accuracy & completeness | <test/eval> | Pass / Fail | <pass count> |
 
-#### 2. Verification Matrix
-| Axis | Command / Eval | Result | Evidence |
-| --- | --- | --- | --- |
-| Footprint, turns & calls | <command> | Pass / Fail | <Measured delta> |
-| Accuracy & completeness | <test/eval> | Pass / Fail | <pass count> |
-
-#### 3. Intentionally Skipped (YAGNI)
-| Omitted Layer | Reason (Proportionality Gate) |
-| --- | --- |
-| <layer> | <why skipped> |
+#### Intentionally Skipped (YAGNI)
+| # | Omitted Layer | Reason (Proportionality Gate) |
+| --- | --- | --- |
+| 4 | <layer> | <why skipped> |
 ```
 
 ## Done Gate
@@ -145,4 +159,4 @@ Surfaces, tier & risk: <CLI / HTTP API / MCP / SDK / Pipeline> (<Small / Medium 
 - Proportionality Gate respected (safety controls match write/concurrency/trust risk; no speculative complexity on simple tools).
 - Behavioral checks pass with no introduced invariant regressions in Improve/Design mode (or every finding ranked independently by impact, exposure, and recoverability in Review mode).
 - Evaluation claims match tested evidence directly.
-- Final output matches conversation language and table layout (tables kept as tables; measured vs. estimated marked).
+- Final output matches conversation language and the selected full or incremental table layout (unique consecutive row numbers across all tables, measured vs. estimated marked).
