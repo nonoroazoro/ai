@@ -10,6 +10,7 @@ General-purpose skills for compatible AI agents, following the [Agent Skills spe
 - [**create-changelog**](skills/create-changelog/SKILL.md) - Generate changelog entries from Git history following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - [**create-git-commit**](skills/create-git-commit/SKILL.md) - Create Git commits using the repository's existing commit style
 - [**improve-agent-experience**](skills/improve-agent-experience/SKILL.md) - Review, design, and improve Agent Experience (AX) across CLIs, HTTP/RPC APIs, services, MCP/tool servers, SDKs, and internal agent pipelines
+- [**review-and-fix**](skills/review-and-fix/SKILL.md) - Automatically catch and fix bugs your coding agent missed without turning a small change into a rewrite. [Workflow](#review-and-fix-workflow)
 
 ---
 
@@ -76,8 +77,35 @@ agy plugin install https://github.com/nonoroazoro/ai
 - [**code-review**](skills/code-review/SKILL.md) - Review code changes or repositories for correctness, security, architecture and module depth, UI animations and motion, performance, maintainability, dead code, unnecessary complexity, and technical debt
 - [**create-changelog**](skills/create-changelog/SKILL.md) - Generate changelog entries from Git history following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - [**create-git-commit**](skills/create-git-commit/SKILL.md) - Create Git commits using the repository's existing commit style
+- [**review-and-fix**](skills/review-and-fix/SKILL.md) - Automatically catch and fix bugs your coding agent missed without turning a small change into a rewrite. [Workflow](#review-and-fix-workflow)
 
 ### Archive
 
 - [**figma-to-code**](plugins/skills/figma-to-code) - Figma design to frontend code, `Agent Teams` version
 - [**figma-to-code-subagents**](plugins/skills/figma-to-code-subagents) - Figma design to frontend code, `Subagents` version
+
+---
+
+## Appendix
+
+### Review and Fix Workflow
+
+Each round, two independent reviewers examine the full diff in fresh sessions. The original agent checks both reports against your requirements and design decisions.
+
+```mermaid
+flowchart TD
+    Start["Start two fresh sessions"] --> First["Reviewer 1"]
+    Start --> Second["Reviewer 2"]
+    First -->|Report| Decide["Original agent evaluates both reports<br/>and defers unrelated, non-blocking work"]
+    Second -->|Report| Decide
+    Decide -->|Uncertainty, wider scope or serious dependency risk| Ask["Pause for your decision"]
+    Ask -->|Apply your decision| Fixes{"Any approved fixes?"}
+    Ask -->|Blocked| Stop["Report unresolved issues"]
+    Decide -->|Decisions settled| Fixes
+    Fixes -->|Yes| Fix["Apply and verify fixes"]
+    Fix -->|Passed with rounds remaining| Start
+    Fix -->|Blocked or round limit reached| Stop
+    Fixes -->|No| Verify{"Does the change meet the requirements?"}
+    Verify -->|Yes| Done["Converged"]
+    Verify -->|No| Stop
+```
