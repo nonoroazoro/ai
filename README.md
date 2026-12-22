@@ -90,12 +90,12 @@ agy plugin install https://github.com/nonoroazoro/ai
 
 ### Review and Fix Workflow
 
-Each round, two independent reviewers examine the full diff in fresh sessions. The original agent checks both reports against your requirements and design decisions.
+Each round, two independent reviewers examine the full diff without prior context: one fresh read-only subagent from the active agent and one different installed CLI (or a second fresh subagent when none is available). The original agent checks both reports against your requirements and design decisions.
 
 ```mermaid
 flowchart TD
-    Start["Start two fresh sessions"] --> First["Reviewer 1"]
-    Start --> Second["Reviewer 2"]
+    Start["Start fresh parallel reviews"] --> First["Reviewer 1 (Fresh subagent)"]
+    Start --> Second["Reviewer 2 (Other CLI or 2nd subagent)"]
     First -->|Report| Decide["Original agent evaluates both reports<br/>and defers unrelated, non-blocking work"]
     Second -->|Report| Decide
     Decide -->|Uncertainty, wider scope or serious dependency risk| Ask["Pause for your decision"]

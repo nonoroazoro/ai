@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
 import { brief } from './repository.mjs';
 import { tmpdir } from 'node:os';
-import { mkdtempSync, rmSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, join, resolve } from 'node:path';
 
 const schema = fileURLToPath(new URL('./report.schema.json', import.meta.url));
+const reportKeys = Object.keys(JSON.parse(readFileSync(schema, 'utf8')).properties);
 
 /**
  * Resolve the packaged sibling relative to this module. A target repository
@@ -31,13 +32,68 @@ export function resolveSkill(value, cwd) {
   return skill;
 }
 
+export function subagentPrompt(run) {
+  return _prompt(run, { subagent: true });
+}
+
+export function recordSubagentReports(run, dir, input) {
+  const pending = run.pendingSubagents ?? [];
+  if (!pending.length) throw new Error('No pending subagent reviews for ' + run.id);
+  let pairs;
+  if (Array.isArray(input)) {
+    if (input.length !== pending.length) {
+      throw new Error('Expected ' + pending.length + ' subagent report(s), received ' + input.length);
+    }
+    pairs = pending.map((number, i) => [number, input[i]]);
+  } else if (pending.length === 1 && input && typeof input === 'object') {
+    pairs = [[pending[0], input]];
+  } else {
+    throw new Error(pending.length === 1
+      ? 'Expected a JSON report object'
+      : 'Expected a JSON array of ' + pending.length + ' report objects');
+  }
+  // Validate every report and non-pending slot before writing so errors leave no partial artifacts.
+  for (const [, report] of pairs) _validateReport(report);
+  const existingByPath = new Map(run.reports.map(report => [report.path, report]));
+  const pendingSet = new Set(pending);
+  for (let i = 0; i < run.reviewers.length; i++) {
+    const number = i + 1;
+    if (!pendingSet.has(number) && !existingByPath.has(_reportPath(dir, number))) {
+      throw new Error('Missing report for reviewer ' + number);
+    }
+  }
+  const created = [];
+  const added = [];
+  try {
+    for (const [number, report] of pairs) {
+      const written = _writeReport(run, number - 1, dir, report);
+      created.push(written.path);
+      added.push(written);
+    }
+  } catch (error) {
+    for (const path of created) {
+      try { unlinkSync(path); } catch {}
+    }
+    if (error.code === 'EEXIST') {
+      throw new Error('Subagent report already recorded. Check status ' + run.id + ' or retry.');
+    }
+    throw error;
+  }
+  const byPath = new Map([...existingByPath, ...added.map(report => [report.path, report])]);
+  return run.reviewers.map((_, i) => byPath.get(_reportPath(dir, i + 1)));
+}
+
 export async function review(run, index, dir, proxy, signal) {
   const spec = run.reviewers[index];
-  const number = index + 1;
-  const stem = join(dir, String(number));
+  const stem = join(dir, String(index + 1));
   const env = { ...process.env };
-  for (const key of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID']) delete env[key];
+  for (const key of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CLAUDECODE']) delete env[key];
   const [provider, ...options] = spec.split(':');
+  if (provider !== 'agy') {
+    for (const key of Object.keys(env)) {
+      if (key.startsWith('ANTIGRAVITY_')) delete env[key];
+    }
+  }
   const target = options.join(':');
   const modelArgs = target ? ['--model', target] : [];
   let result;
@@ -52,21 +108,24 @@ export async function review(run, index, dir, proxy, signal) {
   } else {
     result = await _fileReview(provider, run, modelArgs, env, proxy, signal);
   }
-  if (result?.complete !== true || !_text(result.summary)) {
-    throw new Error('Incomplete review: ' + String(result?.summary ?? '').slice(0, 500));
-  }
-  for (const key of ['findings', 'risks']) {
-    if (!Array.isArray(result[key]) || !result[key].every(_text)) {
-      throw new Error('Expected ' + key + ' as an array of non-empty strings. Use [] when empty.');
-    }
-  }
+  _validateReport(result);
+  return _writeReport(run, index, dir, result);
+}
+
+function _reportPath(dir, number) {
+  return join(dir, number + '.md');
+}
+
+function _writeReport(run, index, dir, result) {
+  const spec = run.reviewers[index];
+  const number = index + 1;
   const prefix = run.attempt + '.' + number + '.';
   const findings = Object.fromEntries(result.findings.map((item, i) => [prefix + (i + 1), item]));
   const risks = Object.fromEntries(result.risks.map((item, i) => [prefix + 'risk' + (i + 1), item]));
   const body = Object.entries({ ...findings, ...risks }).map(([id, item]) => '## ' + id + '\n\n' + item);
-  const path = stem + '.md';
+  const path = _reportPath(dir, number);
   const sections = ['# Round ' + run.round + ' | Attempt ' + run.attempt + ' | ' + spec, ...body, '## Verdict and coverage', result.summary];
-  writeFileSync(path, sections.join('\n\n') + '\n');
+  writeFileSync(path, sections.join('\n\n') + '\n', { flag: 'wx' });
   return { spec, path, summary: result.summary, findings, risks };
 }
 
@@ -79,7 +138,7 @@ async function _fileReview(provider, run, modelArgs, env, proxy, signal) {
   try {
     const file = join(input, 'patch.txt');
     writeFileSync(file, brief(run.base));
-    const prompt = _prompt(run, file);
+    const prompt = _prompt(run, { file });
     const args = ['--add-dir', input, '--add-dir', dirname(run.skill), '--output-format', 'json',
       '--json-schema', readFileSync(schema, 'utf8'), ...modelArgs];
     if (provider === 'claude') {
@@ -112,7 +171,7 @@ function _text(value) {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-function _prompt(run, file) {
+function _prompt(run, { file, subagent = false } = {}) {
   const target = run.base
     ? 'Inspect git diff --ignore-submodules=none ' + run.base + ' -- against the worktree.'
     : 'This repository has no initial commit. Inspect all tracked files, including staged content.';
@@ -125,9 +184,15 @@ function _prompt(run, file) {
       'Shell access is unavailable. Use built-in file reading tools only. Never invoke Bash or terminal commands.',
       'Only read files in the specified skill folder, patch folder and project. Do not search other skill locations.',
       'Read the patch and untracked manifest at ' + JSON.stringify(file) + '. Project root: ' + JSON.stringify(run.root)
-    ] : [target, 'Also inspect non-ignored untracked files via git ls-files --others --exclude-standard.']),
+    ] : [
+      ...(subagent ? ['Project root: ' + JSON.stringify(run.root)] : []),
+      target,
+      'Also inspect non-ignored untracked files via git ls-files --others --exclude-standard.'
+    ]),
     'Review focus: ' + (run.focus || 'all applicable tracks'),
-    'Return English JSON with complete (boolean), findings and risks (arrays of Markdown strings), summary (Markdown).',
+    subagent
+      ? 'Return ONLY a single raw English JSON object (no Markdown code fences or extra text) matching {"complete": boolean, "summary": string, "findings": string[], "risks": string[]} with Markdown strings.'
+      : 'Return English JSON with complete (boolean), findings and risks (arrays of Markdown strings), summary (Markdown).',
     'Use findings for issues introduced or worsened by this change. Give severity, file:line, evidence, impact and the simplest correction.',
     'Explain the affected path or violated contract. Preserve specialist details required by the review skill.',
     'Use risks for serious pre-existing dependency defects encountered on that path, even if the review skill normally excludes them.',
@@ -177,4 +242,21 @@ function _run(command, args, stdin, env, timeout, signal) {
     child.stdin.on('error', error => { if (error.code !== 'EPIPE') stop(error.message); });
     child.stdin.end(stdin);
   });
+}
+
+function _validateReport(result) {
+  if (result === null || typeof result !== 'object' || Array.isArray(result)) {
+    throw new Error('Expected a JSON report object');
+  }
+  for (const key of Object.keys(result)) {
+    if (!reportKeys.includes(key)) throw new Error('Unexpected report key: ' + key);
+  }
+  if (result.complete !== true || !_text(result.summary)) {
+    throw new Error('Incomplete review: ' + String(result?.summary ?? '').slice(0, 500));
+  }
+  for (const key of ['findings', 'risks']) {
+    if (!Array.isArray(result[key]) || !result[key].every(_text)) {
+      throw new Error('Expected ' + key + ' as an array of non-empty strings. Use [] when empty.');
+    }
+  }
 }

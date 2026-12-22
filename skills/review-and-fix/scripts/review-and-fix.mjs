@@ -4,17 +4,18 @@ import {
   existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { decide, recordReview, resolve, verify } from './decision.mjs';
 import { root, resolveBase, snapshot } from './repository.mjs';
-import { resolveSkill, review } from './reviewer.mjs';
-import { selectReviewers } from './selection.mjs';
+import { recordSubagentReports, resolveSkill, review, subagentPrompt } from './reviewer.mjs';
+import { detectHost, isSubagent, selectReviewers } from './selection.mjs';
 
-const help = `node review-and-fix.mjs plan|start [--skill DIR|SKILL.md] [--base REF] [--focus TEXT]
+const help = `node review-and-fix.mjs plan|start [--host codex|agy|claude|other] [--skill DIR|SKILL.md] [--base REF] [--focus TEXT]
                            --scope "Authorized behavior and exclusions" [--snapshot HASH] (start)
-                           [-r CLI[:MODEL] -r CLI[:MODEL]] [--max-rounds 5] [--timeout 900]
+                           [-r REVIEWER[:MODEL] -r REVIEWER[:MODEL]] [--max-rounds 5] [--timeout 900]
 node review-and-fix.mjs next RUN ATTEMPT [--snapshot HASH]
+node review-and-fix.mjs submit RUN ATTEMPT   # JSON report object or [report1, report2] array
 node review-and-fix.mjs status RUN
 node review-and-fix.mjs decide RUN ATTEMPT   # accept, dismiss, preserve, defer, repeat or ask by ID
 node review-and-fix.mjs resolve RUN ATTEMPT  # userReply with outcomes for questions and proposed fixes, or blocked
@@ -24,15 +25,17 @@ node review-and-fix.mjs retry RUN [--snapshot HASH]
 
 Run in the target Git repository. Install code-review beside review-and-fix or use --skill.
 Use the returned attempt ID for ATTEMPT. A retry replaces it within the same round.
-Plan discovers codex, agy and claude without launching them. Choose two reviewers
-or name one twice via a single -r option. Timeout is in seconds.
-Use exec:/absolute/path for a trusted adapter that reads stdin and prints report JSON.`;
+Plan discovers codex, agy and claude without launching them, preferring subagent plus one
+different installed CLI (or two subagents when none is available). Choose two reviewers
+with -r (subagent, codex, agy, claude, optional :MODEL, or exec:/absolute/path), or name
+one twice via a single -r option. Timeout is in seconds.`;
 
 process.umask(0o077);
 // Keep discovery and execution consistent after changing into an untrusted checkout.
 process.env.PATH = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute).join(delimiter);
-const runFormat = 4;
+const runFormat = 5;
 const commands = {
+  awaiting_subagent: 'submit',
   awaiting_decision: 'decide',
   awaiting_user: 'resolve',
   awaiting_fix: 'checkpoint',
@@ -60,10 +63,16 @@ async function _main([command, ...args]) {
     const { snapshot: planned, ...plan } = _plan(args, config, cwd);
     if (command === 'plan') {
       const { empty, digest } = await snapshot(plan.base);
-      return console.log(JSON.stringify({ ...plan, snapshot: digest, hasChanges: !empty }, null, 2));
+      const output = {
+        ...plan,
+        snapshot: digest,
+        hasChanges: !empty,
+        ...(plan.reviewers.some(isSubagent) ? { subagentPrompt: subagentPrompt(plan) } : {})
+      };
+      return console.log(JSON.stringify(output, null, 2));
     }
     if (!plan.scope) throw new Error('Pass --scope with the original task and its boundaries before starting');
-    if (plan.reviewers.length !== 2) throw new Error('No supported reviewer CLI found on PATH');
+    if (plan.reviewers.length !== 2) throw new Error('Expected two reviewers');
     expected = planned;
     run = { ...plan, id: randomBytes(8).toString('hex'), format: runFormat, version: 0, round: 1, history: [] };
   } else {
@@ -72,7 +81,7 @@ async function _main([command, ...args]) {
       args = parsed.positionals;
       expected = parsed.values.snapshot;
     }
-    const needsAttempt = ['decide', 'resolve', 'checkpoint', 'verify', 'next'].includes(command);
+    const needsAttempt = ['submit', 'decide', 'resolve', 'checkpoint', 'verify', 'next'].includes(command);
     if ((!needsAttempt && !['retry', 'status'].includes(command)) || args.length !== (needsAttempt ? 2 : 1)) {
       throw new Error(help);
     }
@@ -117,6 +126,7 @@ function _config() {
 function _plan(args, config, cwd) {
   const { values } = parseArgs({ args, options: {
     reviewer: { type: 'string', multiple: true, short: 'r' },
+    host: { type: 'string' },
     skill: { type: 'string' },
     base: { type: 'string' },
     scope: { type: 'string' },
@@ -126,7 +136,7 @@ function _plan(args, config, cwd) {
     timeout: { type: 'string', default: '900' }
   } });
   return {
-    ...selectReviewers(values.reviewer, config.reviewers),
+    ...selectReviewers(values.reviewer, config.reviewers, detectHost(values.host)),
     root: process.cwd(),
     base: resolveBase(values.base),
     snapshot: values.snapshot,
@@ -145,10 +155,14 @@ async function _advance(run, command) {
     run.status = 'awaiting_verification';
     return;
   }
-  if (process.stdin.isTTY) throw new Error('Pipe a JSON object on stdin');
+  if (process.stdin.isTTY) throw new Error('Pipe JSON on stdin');
   const input = JSON.parse(readFileSync(0, 'utf8'));
   const { digest } = await snapshot(run.base);
   if (command === 'verify') return verify(run, input, digest);
+  if (command === 'submit') {
+    if (digest !== run.digest) throw new Error('Worktree changed during review. Review again with retry ' + run.id);
+    return _submit(run, input);
+  }
   // A concurrent edit must not erase a pending question or transfer consent
   // from the reviewed revision to a different change.
   if (command === 'resolve') {
@@ -172,8 +186,8 @@ async function _collect(run, proxy, retry, expected) {
     const interrupted = run.status === 'reviewing' && !_alive(run.pid);
     const stale = !run.checkpoint && ['awaiting_decision', 'awaiting_verification'].includes(run.status)
       && before.digest !== run.digest;
-    if (run.status !== 'failed' && !interrupted && !stale) {
-      throw new Error('Can only retry a failed, interrupted or stale review');
+    if (!['failed', 'awaiting_subagent'].includes(run.status) && !interrupted && !stale) {
+      throw new Error('Can only retry a failed, interrupted, awaiting_subagent or stale review');
     }
     if (stale && run.decision?.userReply) recordReview(run);
   }
@@ -185,9 +199,24 @@ async function _collect(run, proxy, retry, expected) {
   // The saved version distinguishes retries even if both reports reuse the same item numbers.
   run.checkpoint = null;
   run.attempt = retry ? run.round + 'r' + run.version : String(run.round);
+  const externalIndices = [];
+  const subagentNumbers = [];
+  run.reviewers.forEach((spec, i) => {
+    if (isSubagent(spec)) subagentNumbers.push(i + 1);
+    else externalIndices.push(i);
+  });
   const dir = join(stateDir, run.id);
   mkdirSync(dir, { recursive: true });
-  Object.assign(run, { pid: process.pid, status: 'reviewing', decision: null, reports: [], errors: [], digest: before.digest });
+  Object.assign(run, {
+    pid: process.pid,
+    status: 'reviewing',
+    decision: null,
+    reports: [],
+    errors: [],
+    digest: before.digest,
+    attemptDir: null,
+    pendingSubagents: subagentNumbers
+  });
   _save(run);
   console.error('Run ' + run.id + ' | round ' + run.round + '/' + run.maxRounds + ' | ' + run.reviewers.join(', '));
   const controller = new AbortController();
@@ -196,21 +225,37 @@ async function _collect(run, proxy, retry, expected) {
   process.once('SIGTERM', cancel);
   try {
     resolveSkill(run.skill, run.root);
-    const attempt = mkdtempSync(join(dir, 'round-' + run.round + '-'));
-    const results = await Promise.allSettled(run.reviewers.map((_, i) =>
-      review(run, i, attempt, proxy, controller.signal)));
-    results.forEach((result, i) => {
-      if (result.status === 'fulfilled') run.reports.push(result.value);
-      else run.errors.push(run.reviewers[i] + ': ' + result.reason.message);
-    });
-    if ((await snapshot(run.base)).digest !== run.digest) throw new Error('Worktree changed during review');
+    const attemptPath = mkdtempSync(join(dir, 'round-' + run.round + '-'));
+    run.attemptDir = basename(attemptPath);
+    if (externalIndices.length) {
+      const results = await Promise.allSettled(externalIndices.map(i =>
+        review(run, i, attemptPath, proxy, controller.signal)));
+      results.forEach((result, offset) => {
+        const i = externalIndices[offset];
+        if (result.status === 'fulfilled') run.reports.push(result.value);
+        else run.errors.push(run.reviewers[i] + ': ' + result.reason.message);
+      });
+    }
+    if (externalIndices.length && (await snapshot(run.base)).digest !== run.digest) throw new Error('Worktree changed during review');
     controller.signal.throwIfAborted();
   } catch (error) {
     run.errors.push(error.message);
+  } finally {
+    process.off('SIGINT', cancel);
+    process.off('SIGTERM', cancel);
   }
-  run.status = run.errors.length ? 'failed' : 'awaiting_decision';
+  run.status = run.errors.length ? 'failed' : run.pendingSubagents.length ? 'awaiting_subagent' : 'awaiting_decision';
   _save(run);
   if (run.errors.length) process.exitCode = 1;
+}
+
+function _submit(run, input) {
+  if (!run.attemptDir || run.attemptDir === '.' || run.attemptDir === '..' || /[/\\]/.test(run.attemptDir)) {
+    throw new Error('Missing or invalid attempt directory for ' + run.id);
+  }
+  run.reports = recordSubagentReports(run, join(stateDir, run.id, run.attemptDir), input);
+  run.pendingSubagents = [];
+  run.status = 'awaiting_decision';
 }
 
 function _show(run) {
@@ -219,12 +264,13 @@ function _show(run) {
     round: run.round,
     attempt: run.attempt,
     status: run.status,
+    host: run.host,
     scope: run.scope,
     reviewers: run.reviewers,
     skill: run.skill,
     base: run.base,
     directory: join(stateDir, run.id),
-    paths: run.reports.map(report => report.path),
+    paths: run.status === 'awaiting_subagent' ? [] : run.reports.map(report => report.path),
     errors: run.errors,
     history: run.history
   };
@@ -232,7 +278,25 @@ function _show(run) {
     result.status = 'interrupted';
     result.next = ['retry', run.id];
   }
-  if (run.status === 'round_complete') result.instruction = 'Give a brief round recap, then continue immediately.';
+  const hasSubagent = run.reviewers.some(isSubagent);
+  if (run.status === 'awaiting_subagent') {
+    result.pendingSubagents = run.pendingSubagents;
+    result.subagentPrompt = subagentPrompt(run);
+    result.instruction = run.pendingSubagents.length === 1
+      ? 'Pipe the fresh subagent JSON report object to submit. Do not include parent context or modify findings.'
+      : 'Pipe a JSON array of both fresh subagent reports ([report1, report2]) to submit. Do not include parent context or modify findings.';
+  }
+  if (run.status === 'round_complete') {
+    if (hasSubagent) {
+      result.subagentPrompt = subagentPrompt(run);
+      result.instruction = 'Give a brief round recap, then launch fresh read-only subagent review(s) in parallel with next.';
+    } else {
+      result.instruction = 'Give a brief round recap, then continue immediately.';
+    }
+  }
+  if ((result.status === 'failed' || result.status === 'interrupted') && hasSubagent) {
+    result.subagentPrompt = subagentPrompt(run);
+  }
   if (run.stopReason) result.stopReason = run.stopReason;
   if (run.status === 'awaiting_decision') {
     result.reports = run.reports;
@@ -251,6 +315,9 @@ function _show(run) {
     result.instruction = 'Fix only decision.accept. Pause before expanding scope. Run checkpoint after edits and before checks.';
   }
   if (run.status === 'awaiting_verification') result.instruction = 'Verify the original outcome and preserved behavior without editing any files.';
+  if (run.status === 'limit') {
+    result.instruction = 'Round limit reached without convergence. Report completed rounds, unreviewed final edits, and remaining risk. Never claim convergence.';
+  }
   if (commands[run.status] && run.status !== 'awaiting_user') {
     result.next = [commands[run.status], run.id];
     if (run.status !== 'failed') result.next.push(run.attempt);
