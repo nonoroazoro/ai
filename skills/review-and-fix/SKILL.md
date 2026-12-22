@@ -1,6 +1,7 @@
 ---
 name: review-and-fix
 description: Review and fix a Git change in the original coding conversation with two independent reviewers per round. Use when the user wants verified repairs and fresh reviews until no justified fixes remain. Use code-review for review-only requests.
+disable-model-invocation: true
 ---
 
 # Review and Fix
